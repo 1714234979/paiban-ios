@@ -171,14 +171,23 @@ struct LockWidget: Widget {
     }
 }
 
+/// 小号无工资版用的快照：把 payAccess 关掉，钱那行就不显示。
+/// 必须抽成普通函数——StaticConfiguration 的内容闭包是 ViewBuilder，
+/// 里面不能写 `snap.payAccess = false` 这种返回 () 的赋值语句（编包报
+/// type '()' cannot conform to 'View'）。
+private func noPaySnapshot(from entry: Entry) -> WidgetSnapshot? {
+    guard var snap = entry.snapshot else { return nil }
+    snap.payAccess = false
+    return snap
+}
+
 /// 小（无工资版，1.3.3.005）：今日班次 + 倒计时，不显示钱。
 /// 钱那行强制关——快照的 payAccess 在这里置 false，不管登录账号有没有工资权限，
 /// 这个组件都不带钱。复用 TodayWidgetView（钱那行本来就按快照 payAccess 藏），不改现有 TodayWidget。
 struct TodayLiteWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "TodayLiteWidget", provider: Provider()) { entry in
-            if var snap = entry.snapshot {
-                snap.payAccess = false
+            if let snap = noPaySnapshot(from: entry) {
                 TodayWidgetView(entry: entry, snapshot: snap)
             } else {
                 WidgetPlaceholderView()
