@@ -108,6 +108,8 @@ struct PayView: View {
     /// 数从当月工资数据里取已有的 grandTotal（下面合计行同一个数），不重算、不改公式；
     /// 当月工资还没算出来显示“—”；12h/6h 方式工资口径待定时也显示“—”，构成条
     /// 与三列小字用 opacity 0 占位（1.3.2.016 固定高度，不再另注一行）。
+    /// 1.3.3.006：正在后台算时不闪“—”，金额处放一块灰条（跟下面骨架同款），
+    /// 算完换真数；只有真算不出来才显示“—”。
     /// 2026-11-28 改：从固定在分页器上方改成每个月页面的页眉（见 body），
     /// 跟着月份一起翻页；所以改成函数、按页面的年月取数，不再读 pageIndex。
     /// 1.3.2.010：页眉放在页内、纵向 ScrollView 外（之前在 ScrollView 顶部，
@@ -168,9 +170,15 @@ struct PayView: View {
                     payMiniColumn(label: "餐贴", value: store.moneyText(pay.mealAllowance))
                 }
             } else {
-                Text("—")
-                    .appFont(size: 32, weight: 700).monospacedDigit()
-                    .foregroundColor(AppStyle.onSurface)
+                if store.isComputingPay(year: ym.year, month: ym.month) && !isPayTBD {
+                    // 1.3.3.006：正在算，别闪“—”——金额处放一块灰条（跟下面骨架同款），
+                    // 算完换真数；真没数据（没填基本工资、算不出来）时才显示“—”。
+                    SkeletonBar(width: 160, height: 40)
+                } else {
+                    Text("—")
+                        .appFont(size: 32, weight: 700).monospacedDigit()
+                        .foregroundColor(AppStyle.onSurface)
+                }
                 // hidden:true 强制画出 6pt 灰条当占位（三者为 0 时原组件不画、
                 // 占不到高度）；opacity 0 看不见。
                 PayCompositionBar(salary: 0, bonus: 0, meal: 0, hidden: true)
@@ -308,6 +316,13 @@ private struct PayCompositionBar: View {
         .scrollIndicators(.hidden)
     }
 
+    /// 当前月还在加载：服务端兜底（isLoadingPay）或后台正在算（isComputingPay），
+    /// 任一为真骨架就留着；两边都完了才消失（1.3.3.006）。
+    private var isCurrentMonthLoading: Bool {
+        let ym = yearMonth(from: pageIndex)
+        return store.isLoadingPay || store.isComputingPay(year: ym.year, month: ym.month)
+    }
+
     /// 骨架延迟 150ms（1.3.2.006）：加载开始后 150ms 再现骨架，数据快回来就不闪；
     /// 加载结束立刻消失；视图消失时取消任务。Task 注明 @MainActor，置 @State 安全。
     private func schedulePaySkeleton() {
@@ -438,7 +453,7 @@ private struct PayCompositionBar: View {
             let ym = yearMonth(from: newIndex)
             dismissEdit()
             store.setPayMonth(year: ym.year, month: ym.month)
-            store.prewarmPayAround(year: ym.year, month: ym.month, radius: 10)
+            store.prewarmPayAround(year: ym.year, month: ym.month, radius: 30)
         }
         // 切 Tab 回来自动归位（1.3.2.016，老爷令）：切到别的 Tab（排班/设置）再回来，
         // 工资页回到默认月（上个月）。只认 Tab 选中态变化——弹出的 sheet / 推入的
@@ -452,7 +467,10 @@ private struct PayCompositionBar: View {
         // 切到别的页面（排班/设置）时，敞着的编辑框自动收起，丢弃未保存的改动。
         .onDisappear { dismissEdit(); hidePaySkeleton() }
         // 骨架延迟 150ms（1.3.2.006）：加载开始计时、结束立刻消失。
-        .onChange(of: store.isLoadingPay) { loading in
+        // 1.3.3.006：骨架跟“当前月还在算”走——切到还没算好的月份时，后台 prewarm
+        // 只登记“计算中”，isLoadingPay 不变；之前骨架只跟 isLoadingPay，算着的
+        // 时候下面是空的、顶卡闪“—”。150ms 延迟不变，算完立刻消失。
+        .onChange(of: isCurrentMonthLoading) { loading in
             if loading { schedulePaySkeleton() } else { hidePaySkeleton() }
         }
         .onAppear {
@@ -477,7 +495,7 @@ private struct PayCompositionBar: View {
             if store.cachedPay(year: ym.year, month: ym.month) == nil {
                 await store.refreshPay()
             }
-            store.prewarmPayAround(year: ym.year, month: ym.month, radius: 10)
+            store.prewarmPayAround(year: ym.year, month: ym.month, radius: 30)
             // 专项扣除询问（第 52 条，2026-11-27）：有工资权限、设定已填完、还没问过、
             // 且还没填专项扣除，第一次进工资页时弹窗问一次「有没有专项附加扣除」。
             if store.payAccess && !store.needsPaySetup && !store.specialDeductionAsked
@@ -504,7 +522,7 @@ private struct PayCompositionBar: View {
         // 替换原来两条会重复触发 refreshPay 的 onChange：输入补齐时触发后台预热即可。
         .onChange(of: store.payInputsVersion) { _ in
             let ym = yearMonth(from: pageIndex)
-            store.prewarmPayAround(year: ym.year, month: ym.month, radius: 10)
+            store.prewarmPayAround(year: ym.year, month: ym.month, radius: 30)
         }
         } // else: 有工资权限时显示工资页
     }

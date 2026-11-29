@@ -1040,7 +1040,8 @@ struct PaySettingsView: View {
             // 1.3.2.005（方案 §6 车间噪音环境）：工资设置保存成功，轻震一下确认。
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
             saveMessage = "已保存，下个月的工资按新设置算"
-            await store.refreshPay()
+            // 1.3.3.006：保存后清掉旧缓存、按新设置重算当月，后台预热前后 5 年。
+            await store.refreshPayAfterSettingsChange()
         } catch {
             saveMessage = (error as? APIError)?.message ?? error.localizedDescription
         }
@@ -1357,7 +1358,8 @@ struct SpecialDeductionsView: View {
             // 1.3.2.017：保存成功轻震一下确认（再加绿字提示，双重确认）。
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
             saveMessage = "已保存，下个月的工资按新设置算" + (certWarning.map { "；\($0)" } ?? "")
-            await store.refreshPay()
+            // 1.3.3.006：专项扣除改了个税，旧缓存全 stale——清掉重算当月、预热 5 年。
+            await store.refreshPayAfterSettingsChange()
         } catch {
             saveMessage = (error as? APIError)?.message ?? error.localizedDescription
         }
@@ -1620,6 +1622,7 @@ struct ChangelogView: View {
                     changelog(version: "1.3.3.006", items: [
                         "退出登录白卡、注销账号、引导页卡片、手动排班完成、反馈行标题点任意位置都响应",
                         "工资设置页：基本工资、奖金系数、养老月扣、岗位、学历、入职时间、缺员补贴起止日期补上说明",
+                        "工资页预加载：填完工资设置后后台算好前后 5 年，滑动切月接着算；正在算的月份显示加载中",
                     ])
                     changelog(version: "1.3.3.005", items: [
                         "退出登录及全站卡片按钮现在点框内任意位置都响应，不用非得点到文字上",

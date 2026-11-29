@@ -614,6 +614,9 @@ struct PayGuideView: View {
         do {
             try await store.saveProfile(paySettings: settings)
             store.completePayGuide()
+            // 1.3.3.006：引导里填完工资设置，同样清旧缓存、按新设置重算当月，
+            // 后台预热前后 5 年——进工资页直接有数，不闪“—”。
+            await store.refreshPayAfterSettingsChange()
             dismiss()
         } catch {
             errorText = (error as? APIError)?.message ?? error.localizedDescription
@@ -699,7 +702,8 @@ struct HousingFundPromptView: View {
         defer { isBusy = false }
         do {
             try await store.saveProfile(paySettings: ["housingFund": value])
-            await store.refreshPay()
+            // 1.3.3.006：公积金改了就是工资设置改了，清旧缓存重算当月、预热 5 年。
+            await store.refreshPayAfterSettingsChange()
             // 1.3.2.017（bug：点了保存没反应）：以前只把 needsHousingFundPrompt 置 false，
             // 靠 ContentView 的 sheet 绑定关页面——没有显式 dismiss、没有震动、没有提示，
             // 绑定一旦没传过去页面就原地不动。成功后三件套：轻震一下 + 置 false + 显式 dismiss，

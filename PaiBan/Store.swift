@@ -997,6 +997,17 @@ final class AppStore {
         payCacheVersion += 1
     }
 
+    /// 工资设置保存后：旧缓存全是按旧设置算的（没填时按 2420 兜底），全清掉再按
+    /// 新设置重算——当月立刻重算，再后台预热前后 5 年（61 个月），滑到哪月都有数。
+    /// 代数 +1 会让在途的旧预热任务算完不写回，不会把旧设置的数写进新缓存。
+    func refreshPayAfterSettingsChange() async {
+        payCache.removeAll()
+        payCalcGeneration += 1
+        payCacheVersion += 1
+        await refreshPay(forceRecompute: true)
+        prewarmPayAround(year: payYearMonth.year, month: payYearMonth.month, radius: 30)
+    }
+
     /// 后台离主线程批量算工资（不改 PayCalc 公式，只在 Task.detached 里跑）。
     private func computePayOffMain(months: [(year: Int, month: Int)]) async -> [(key: String, value: PayMonth)] {
         guard let cfg = payConfig?.settings else { return [] }
@@ -1028,10 +1039,12 @@ final class AppStore {
 
     /// 以指定年月为中心，由近及远（0, +1, -1, +2, -2 ... ±radius）后台预热工资缓存；
     /// 全部在离主线程计算，切月瞬间主线程零同步计算。
+    /// 1.3.3.006（老爷 2026-11-29 亲口令）：窗口改成前后 5 年（radius 默认 30，
+    /// 共 61 个月）——填完工资设置后接着算 5 年，滑动切月窗口跟着走、继续算。
     /// 登记“计算中”在创建 Task 之前同步做（不在 Task 体内才登记）：
     /// setPayMonth 到 Task 启动之间有空档，晚登记会让 monthBreakdown 闪一下“暂无工资数据”。
     /// token 制：旧任务被取消后，它的 defer 只清自己名下的 key，不会误删新任务刚登记的同月 key。
-    func prewarmPayAround(year: Int, month: Int, radius: Int = 10) {
+    func prewarmPayAround(year: Int, month: Int, radius: Int = 30) {
         let center = year * 12 + (month - 1)
         var ordered: [(year: Int, month: Int)] = [(year, month)]
         for d in 1...radius {
@@ -1116,7 +1129,7 @@ final class AppStore {
             pay = cached
         } else {
             pay = nil
-            prewarmPayAround(year: year, month: month, radius: 10)
+            prewarmPayAround(year: year, month: month, radius: 30)
         }
     }
 
@@ -1447,7 +1460,7 @@ final class AppStore {
             invalidatePayCache(year: year)
         }
         await refreshPay(forceRecompute: true)
-        prewarmPayAround(year: payYearMonth.year, month: payYearMonth.month, radius: 10)
+        prewarmPayAround(year: payYearMonth.year, month: payYearMonth.month, radius: 30)
         persistCache()
         Task {
             do {
@@ -1466,7 +1479,7 @@ final class AppStore {
                     invalidatePayCache(year: year)
                 }
                 await refreshPay(forceRecompute: true)
-                prewarmPayAround(year: payYearMonth.year, month: payYearMonth.month, radius: 10)
+                prewarmPayAround(year: payYearMonth.year, month: payYearMonth.month, radius: 30)
             }
         }
     }
