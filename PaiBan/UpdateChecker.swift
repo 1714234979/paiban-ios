@@ -229,7 +229,10 @@ enum UpdateChecker {
     static func checkAfterLaunch(api: APIClient, isBetaTester: Bool? = nil) async -> CheckResult {
         do {
             let info = try await api.fetchVersion(channel: installedChannel)
-            let result = evaluate(info: info, isBetaTester: isBetaTester)
+            // 渠道按回包里新鲜的 isBetaTester 定（登录时的旧旗标会滞后：被移出内测后
+            // 旧旗标还是 true，正式版就永远推不出来——安卓翻转测试 2026-11-29 验出，
+            // iOS 同款问题）；回包没带时才回落旧旗标。
+            let result = evaluate(info: info, isBetaTester: info.isBetaTester ?? isBetaTester)
             if case .updateAvailable(let offered) = result,
                isDismissed(version: offered.latestVersion) {
                 return .upToDate
@@ -298,7 +301,7 @@ enum UpdateChecker {
     static func checkManually(api: APIClient, isBetaTester: Bool? = nil) async -> ManualResult {
         do {
             let info = try await api.fetchVersion(channel: installedChannel)
-            switch evaluate(info: info, isBetaTester: isBetaTester) {
+            switch evaluate(info: info, isBetaTester: info.isBetaTester ?? isBetaTester) {
             case .updateAvailable(let offered):
                 return .updateAvailable(offered)
             case .upToDate, .failed:
