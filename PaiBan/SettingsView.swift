@@ -1635,6 +1635,9 @@ struct ChangelogView: View {
             }
             if UpdateChecker.installedChannel == "beta" {
                 Section("内测版") {
+                    changelog(version: "1.3.3.010", items: [
+                        "日历上下间距收紧了",
+                    ])
                     changelog(version: "1.3.3.009", items: [
                         "日历里每格的阳历数字改成在格子正中间",
                         "没有内测权限的人装着内测版时，检查更新按服务端最新的内测身份查，不会再推不出正式版",
