@@ -15,8 +15,8 @@ struct TeamChangeView: View {
 
     var body: some View {
         Form {
-            // 换班组提示就 5 个字（2026-11-30 老爷亲口定，和安卓一样）：纯文字，不套卡片。
-            Text("从生效日零")
+            // 换班组提示用完整句子（2026-11-30 06:39 老爷改主意，不用 5 个字了）：纯文字，不套卡片。
+            Text("自生效日 00:00 起按新班组计算排班与预估工资，生效日前记录保持不变。")
                 .font(.subheadline)
                 .foregroundColor(.secondary)
                 .listRowBackground(Color.clear)
