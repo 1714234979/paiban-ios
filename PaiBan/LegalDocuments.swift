@@ -360,7 +360,10 @@ struct AgreementConsentRow: View {
                     .foregroundColor(agreed ? AppStyle.navyAdaptive : .secondary)
             }
             .buttonStyle(.plain)
-            .padding(.top, 1)
+            // 1.3.3（老爷 2026-11-29 亲口令）：对号圆圈和「我已阅读并同意」那行字上下居中对齐。
+            // 勾选框 22pt、文字 13pt（行高约 16pt、顶边距 3pt）：圆圈中心在 0+11=11，
+            // 文字首行中心在 3+8=11，正好对齐——所以勾选框这里不加顶边距（之前加的 1pt
+            // 让圆圈低了 1pt，看着错开）。文字过长换行时勾选框仍贴顶、跟首行对齐。
             .accessibilityLabel(agreed ? "已同意用户协议和隐私政策，点按取消" : "同意用户协议和隐私政策")
             consentText
                 .font(.system(size: 13))
