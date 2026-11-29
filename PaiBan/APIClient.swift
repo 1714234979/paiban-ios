@@ -621,6 +621,23 @@ final class APIClient {
         return resp.days ?? []
     }
 
+    /// GET /api/v1/share/:token?year=&month= —— 公开链接取分享（不用登录）。
+    /// 返回体是 {ok, data: {share, year, month, days}}，走 envelope 版 request；
+    /// token 不存在/已作废时服务端回 404，request 会抛服务端的中文错误。
+    func fetchPublicShareMonth(token: String, year: Int, month: Int) async throws -> (share: ScheduleShare, days: [ShareMonthDay]) {
+        struct PublicShareResponse: Decodable {
+            var share: ScheduleShare?
+            var days: [ShareMonthDay]?
+        }
+        let resp: PublicShareResponse = try await request(
+            path: "/api/v1/share/\(token)",
+            query: ["year": String(year), "month": String(month)])
+        guard let share = resp.share else {
+            throw APIError(message: "链接不对，解不出来：粘贴整段分享链接")
+        }
+        return (share, resp.days ?? [])
+    }
+
     /// DELETE /api/v1/me/shares/:id —— 撤销我发出的分享（或拒收发给我的）。
     func deleteShare(id: String) async throws {
         try await requestNoData(path: "/api/v1/me/shares/\(id)", method: "DELETE")

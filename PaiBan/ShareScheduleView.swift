@@ -14,7 +14,9 @@ struct ShareScheduleView: View {
     @State private var errorText: String?
     @State private var doneMessage: String?
     @State private var linkURL: String?
-    @State private var viewingShare: ScheduleShare?
+    @State private var viewing: ViewingShare?
+    @State private var importText = ""
+    @State private var importMessage: String?
 
     var body: some View {
         List {
@@ -100,11 +102,33 @@ struct ShareScheduleView: View {
                             .font(.caption)
                             .foregroundColor(.secondary)
                         HStack(spacing: 16) {
-                            Button("查看班表") { viewingShare = share }
+                            Button("查看班表") { viewing = ViewingShare(share: share, modeName: modeName(for: share)) }
                             Button("拒绝", role: .destructive) { Task { try? await store.deleteShare(id: share.id) } }
                         }
                         .font(.caption)
                     }
+                }
+            }
+
+            // 打开分享链接：粘贴同事发来的公开链接或旧版 paiban-share:// 链接，直接看月视图。
+            Section("打开分享链接") {
+                TextField("粘贴同事发来的分享链接", text: $importText, axis: .vertical)
+                    .textInputAutocapitalization(.never)
+                    .disableAutocorrection(true)
+                    .fieldBackground()
+                Button {
+                    Task { await openImportLink() }
+                } label: {
+                    Text("打开")
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 6)
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(importText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                if let importMessage {
+                    Text(importMessage)
+                        .font(.caption)
+                        .foregroundColor(.secondary)
                 }
             }
 
@@ -122,9 +146,9 @@ struct ShareScheduleView: View {
         .navigationTitle("共享班表")
         .navigationBarTitleDisplayMode(.inline)
         .task { await store.fetchShares() }
-        .sheet(item: $viewingShare) { share in
+        .sheet(item: $viewing) { viewing in
             NavigationStack {
-                SharedMonthView(share: share)
+                SharedMonthView(viewing: viewing)
             }
         }
         .sheet(item: Binding(
@@ -213,6 +237,80 @@ struct ShareScheduleView: View {
             errorText = (error as? APIError)?.message ?? error.localizedDescription
         }
     }
+
+    /// 打开分享链接（和安卓同款逻辑）：公开链接 /app/share/<token> 走服务端取分享；
+    /// 旧版 paiban-share:// 链接本地解出来直接算月视图。
+    private func openImportLink() async {
+        let text = importText.trimmingCharacters(in: .whitespacesAndNewlines)
+        importMessage = nil
+        if text.contains("/app/share/") {
+            guard let range = text.range(of: "/app/share/") else {
+                importMessage = "链接不对，解不出来：粘贴整段分享链接"
+                return
+            }
+            var rest = String(text[range.upperBound...])
+            if let slash = rest.firstIndex(of: "/") { rest = String(rest[..<slash]) }
+            if let q = rest.firstIndex(of: "?") { rest = String(rest[..<q]) }
+            let token = rest.trimmingCharacters(in: .whitespacesAndNewlines)
+            if token.isEmpty {
+                importMessage = "链接不对，解不出来：粘贴整段分享链接"
+                return
+            }
+            do {
+                let now = DateUtil.yearMonth(of: Date())
+                let pub = try await store.api.fetchPublicShareMonth(token: token, year: now.year, month: now.month)
+                viewing = ViewingShare(
+                    senderName: pub.share.fromName.isEmpty ? "同事" : pub.share.fromName,
+                    modeName: modeName(for: pub.share),
+                    source: .publicToken(token: token, share: pub.share))
+                importText = ""
+            } catch {
+                importMessage = (error as? APIError)?.message ?? "链接打不开"
+            }
+        } else if text.hasPrefix("paiban-share://") {
+            let now = DateUtil.yearMonth(of: Date())
+            guard let item = SharedScheduleLink.decode(text),
+                  let result = SharedScheduleLink.monthDays(for: item, year: now.year, month: now.month) else {
+                importMessage = "链接不对，解不出来：粘贴整段以 paiban-share:// 开头的链接"
+                return
+            }
+            // 月视图切月时按当时的年月重算（闭包里现算，不是一次算死）。
+            viewing = ViewingShare(
+                senderName: item.ownerName.isEmpty ? "同事" : item.ownerName,
+                modeName: result.modeName,
+                source: .local(daysForMonth: { y, m in
+                    SharedScheduleLink.monthDays(for: item, year: y, month: m)?.days ?? []
+                }))
+            importText = ""
+        } else {
+            importMessage = "链接不对，解不出来：粘贴整段分享链接"
+        }
+    }
+}
+
+/// 打开分享链接后要看的班表：三种来源（站内分享 / 公开链接 token / 旧版本地链接）。
+private struct ViewingShare: Identifiable {
+    let id = UUID()
+    var senderName: String
+    var modeName: String
+    var source: Source
+
+    enum Source {
+        case share(ScheduleShare)
+        case publicToken(token: String, share: ScheduleShare)
+        case local(daysForMonth: (Int, Int) -> [ShareMonthDay])
+    }
+
+    init(senderName: String, modeName: String, source: Source) {
+        self.senderName = senderName
+        self.modeName = modeName
+        self.source = source
+    }
+
+    init(share: ScheduleShare, modeName: String) {
+        self.init(senderName: share.fromName.isEmpty ? "同事" : share.fromName,
+                  modeName: modeName, source: .share(share))
+    }
 }
 
 private struct ShareLinkItem: Identifiable {
@@ -223,7 +321,7 @@ private struct ShareLinkItem: Identifiable {
 /// 同事分享的班表（只读月视图）：只看基础轮次，对照日期看班次；
 /// 想调班回自己日历上改（调班只改自己的日历，不改对方的）。
 private struct SharedMonthView: View {
-    var share: ScheduleShare
+    var viewing: ViewingShare
     @Environment(AppStore.self) private var store: AppStore
 
     @State private var yearMonth: (year: Int, month: Int) = DateUtil.yearMonth(of: Date())
@@ -231,15 +329,8 @@ private struct SharedMonthView: View {
     @State private var isLoading = false
     @State private var errorText: String?
 
-    private var senderName: String {
-        let name = share.fromName
-        return name.isEmpty ? "同事" : name
-    }
-    private var modeName: String {
-        guard let modeId = share.modeId else { return "—" }
-        if modeId == "manual" { return "手动排班" }
-        return RotationModes.mode(id: modeId)?.name ?? modeId
-    }
+    private var senderName: String { viewing.senderName }
+    private var modeName: String { viewing.modeName }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -337,7 +428,15 @@ private struct SharedMonthView: View {
         isLoading = true
         defer { isLoading = false }
         do {
-            days = try await store.api.fetchShareMonth(id: share.id, year: yearMonth.year, month: yearMonth.month)
+            switch viewing.source {
+            case .share(let share):
+                days = try await store.api.fetchShareMonth(id: share.id, year: yearMonth.year, month: yearMonth.month)
+            case .publicToken(let token, _):
+                let pub = try await store.api.fetchPublicShareMonth(token: token, year: yearMonth.year, month: yearMonth.month)
+                days = pub.days
+            case .local(let daysForMonth):
+                days = daysForMonth(yearMonth.year, yearMonth.month)
+            }
             errorText = nil
         } catch {
             errorText = (error as? APIError)?.message ?? error.localizedDescription

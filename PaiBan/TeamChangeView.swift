@@ -15,11 +15,11 @@ struct TeamChangeView: View {
 
     var body: some View {
         Form {
-            Section {
-                Text("自生效日 00:00 起按新班组计算排班与预估工资，生效日前记录保持不变。")
-                    .font(.subheadline)
-                    .foregroundColor(.secondary)
-            }
+            // 换班组提示就 5 个字（2026-11-30 老爷亲口定，和安卓一样）：纯文字，不套卡片。
+            Text("从生效日零")
+                .font(.subheadline)
+                .foregroundColor(.secondary)
+                .listRowBackground(Color.clear)
 
             Section("当前换班记录") {
                 if history.isEmpty {

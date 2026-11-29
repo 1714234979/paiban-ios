@@ -1655,6 +1655,10 @@ struct ChangelogView: View {
             }
             if UpdateChecker.installedChannel == "beta" {
                 Section("内测版") {
+                    changelog(version: "1.3.4.002", items: [
+                        "换班组提示改成五个字",
+                        "分享页加了「打开分享链接」，粘贴同事发来的链接直接看月视图",
+                    ])
                     changelog(version: "1.3.4.001", items: [
                         "节假日数据点「更新」现在真的会刷新了",
                     ])

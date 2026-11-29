@@ -1002,6 +1002,118 @@ struct ShareMonthDay: Codable, Equatable, Identifiable {
     var day: Int { Int(date.suffix(2)) ?? 0 }
 }
 
+/// 旧版分享链接里的一份班表（paiban-share://v1/<base64url JSON>）：只含基础日历
+/// （方式 + 班组 + 基准日），不含调班/请假/加班/工资。字段名和安卓 SharedSchedule 一致。
+struct SharedSchedule: Codable, Equatable {
+    var id: String
+    var ownerUsername: String
+    var ownerName: String
+    var patternId: String
+    var teamName: String
+    var teamIndex: Int
+    var baseDate: String
+    var sharedAt: String
+    var incoming: Bool
+}
+
+/// 旧版分享链接（1.3.4.002）：paiban-share://v1/<base64url JSON>，安卓同款格式，照抄。
+/// 解码 + 某月班次计算都在这；新版公开链接（/app/share/<token>）走服务端接口，不用它。
+enum SharedScheduleLink {
+    static let prefix = "paiban-share://v1/"
+
+    /// 从一段文字里解出共享班表：整段就是链接，或文字里夹着链接，都能解；解不出返回 nil。
+    static func decode(_ text: String) -> SharedSchedule? {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let raw: String
+        if t.hasPrefix(prefix) {
+            raw = String(t.dropFirst(prefix.count))
+        } else if let range = t.range(of: prefix) {
+            let rest = String(t[range.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
+            raw = rest.split(whereSeparator: \.isWhitespace).first.map(String.init) ?? ""
+            if raw.isEmpty { return nil }
+        } else {
+            return nil
+        }
+        guard let data = base64URLDecoded(raw) else { return nil }
+        return try? JSONDecoder().decode(SharedSchedule.self, from: data)
+    }
+
+    private static func base64URLDecoded(_ s: String) -> Data? {
+        var base64 = s.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+        let remainder = base64.count % 4
+        if remainder > 0 { base64 += String(repeating: "=", count: 4 - remainder) }
+        return Data(base64Encoded: base64)
+    }
+
+    /// 安卓 patternId → 服务端 modeId（和安卓 ServerModeMapping.androidToServer 一致）。
+    static let androidToServer: [String: String] = [
+        "4-3-8a": "4-3-a", "4-3-8b": "4-3-b", "4-3-12a": "4-3-c", "4-3-12b": "4-3-d",
+        "4-3-4": "4-3-e", "5-3-10": "5-3-a", "4-2-8": "4-2-a", "4-2-4": "4-2-b",
+        "4-2-12": "4-2-c", "4-2-16": "4-2-d2", "3-3-21": "3-3-a", "3-2-6": "3-2-a",
+        "3-2-3": "3-2-b", "2-8": "2-a", "panama": "panama", "dupont": "dupont",
+        "5-4-a": "5-4-a", "4-6-a": "4-6-a",
+    ]
+
+    /// 没有服务端对应方式的 5 种（安卓有、iOS 方式表里没有）：本地留一份循环表，
+    /// 旧链接也能照着算。基准日都是 2026-11-01，和安卓 pattern 表一致。
+    struct LocalPattern {
+        var name: String
+        var cycleDays: Int
+        var baseCycle: [String]
+        var teamOffsets: [Int]
+    }
+    static let localPatterns: [String: LocalPattern] = [
+        "4-2-8s": LocalPattern(name: "四班两倒 · 8天做四休四（单班种）", cycleDays: 8,
+            baseCycle: ["日班", "日班", "日班", "日班", "休息", "休息", "休息", "休息"],
+            teamOffsets: [0, 2, 4, 6]),
+        "3-3-7a": LocalPattern(name: "连续性·三班轮休制", cycleDays: 7,
+            baseCycle: ["日班", "中班", "早班", "休息", "日班", "中班", "早班"],
+            teamOffsets: [0, 2, 4]),
+        "3-3-7b": LocalPattern(name: "连续性·三班半轮休制", cycleDays: 7,
+            baseCycle: ["日班", "中班", "早班", "休息", "日班", "中班", "早班"],
+            teamOffsets: [0, 2, 4]),
+        "2-12-3": LocalPattern(name: "做二休一 3 天", cycleDays: 3,
+            baseCycle: ["日班", "日班", "休息"], teamOffsets: [0, 1]),
+        "2-12-2": LocalPattern(name: "做一休一 2 天", cycleDays: 2,
+            baseCycle: ["日班", "休息"], teamOffsets: [0, 1]),
+    ]
+
+    /// 旧版链接的某月班次（方式名 + 每天的班次）。方式未知时返回 nil，
+    /// 调用方显示「链接不对，解不出来」。
+    static func monthDays(for item: SharedSchedule, year: Int, month: Int) -> (modeName: String, days: [ShareMonthDay])? {
+        let dim = DateUtil.daysInMonth(year: year, month: month)
+        if let modeId = androidToServer[item.patternId], let mode = RotationModes.mode(id: modeId) {
+            // 有服务端方式：按方式循环表算（基准日用方式统一起点 2026-11-01，
+            // 循环表里各班组已经按偏移排好，和安卓 pattern.shiftFor 的算法一致）。
+            // 班组按下标取 teamIds 里的 id（teamName 可能是自定义名，不能直接当 key）。
+            let teamId = (item.teamIndex >= 0 && item.teamIndex < mode.teamIds.count)
+                ? mode.teamIds[item.teamIndex] : item.teamName
+            let setting = RotationSetting(modeId: modeId, team: teamId, baseDate: RotationModes.commonBaseDate)
+            let days = (1...dim).compactMap { d -> ShareMonthDay? in
+                guard let date = DateUtil.calendar.date(from: DateComponents(year: year, month: month, day: d)) else { return nil }
+                return ShareMonthDay(date: DateUtil.string(from: date), shift: setting.baseShift(team: teamId, date: date))
+            }
+            return (mode.name, days)
+        }
+        if let local = localPatterns[item.patternId] {
+            // 没服务端方式的 5 种：按安卓 pattern 的 baseCycle + 班组偏移算。
+            guard let base = DateUtil.date(from: RotationModes.commonBaseDate) else { return nil }
+            let offset = (item.teamIndex >= 0 && item.teamIndex < local.teamOffsets.count)
+                ? local.teamOffsets[item.teamIndex] : 0
+            let days = (1...dim).compactMap { d -> ShareMonthDay? in
+                guard let date = DateUtil.calendar.date(from: DateComponents(year: year, month: month, day: d)) else { return nil }
+                let startOfDay = DateUtil.calendar.startOfDay(for: date)
+                let baseDay = DateUtil.calendar.startOfDay(for: base)
+                let diff = DateUtil.calendar.dateComponents([.day], from: baseDay, to: startOfDay).day ?? 0
+                let idx = ((diff + offset) % local.cycleDays + local.cycleDays) % local.cycleDays
+                return ShareMonthDay(date: DateUtil.string(from: date), shift: local.baseCycle[idx])
+            }
+            return ("\(local.name)·\(item.teamName)班", days)
+        }
+        return nil
+    }
+}
+
 /// 本地基础排班计算：只按班组 + 基准日算 8 天一轮（不含调班/请假），
 /// 用于即时显示与查看其他班组；最终以服务端 /me/month 为准。
 /// 1.2.7.001：支持倒班设置（rotation）——5 种四班三倒方式 + 手动模式；
