@@ -977,10 +977,19 @@ struct ScheduleShare: Codable, Equatable, Identifiable {
     var fromName: String { fromDisplayName ?? fromUsername ?? "" }
 }
 
-/// GET /api/v1/me/shares 回包。
+/// GET /api/v1/me/shares 回包（顶层 {ok, sent, received}，不是 {ok, data}）。
 struct SharesResponse: Decodable {
+    var ok: Bool
     var sent: [ScheduleShare]?
     var received: [ScheduleShare]?
+    var error: String?
+}
+
+/// POST /api/v1/me/shares、POST /:id/refresh 回包（顶层 {ok, share}，不是 {ok, data}）。
+struct ShareCreateResponse: Decodable {
+    var ok: Bool
+    var share: ScheduleShare?
+    var error: String?
 }
 
 /// 共享班表某月的一天（GET /api/v1/me/shares/:id?year=&month=）。

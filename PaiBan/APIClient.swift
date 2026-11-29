@@ -271,10 +271,11 @@ final class APIClient {
     private func requestResponse<E: Decodable>(
         path: String,
         method: String = "GET",
+        query: [String: String] = [:],
         jsonBody: [String: Any]? = nil,
         retriedWithBasic: Bool = false
     ) async throws -> E {
-        let url = try url(for: path)
+        let url = try url(for: path, query: query)
         var req = URLRequest(url: url)
         req.httpMethod = method
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -576,27 +577,40 @@ final class APIClient {
     // MARK: 共享班表（1.2.7.001，第 24 条）
 
     /// GET /api/v1/me/shares —— 我分享出去的 + 同事分享给我的。
+    /// 返回体是 {ok, sent, received}，不是 {ok, data}，所以走 requestResponse（反馈同款）。
+    /// 之前走 envelope 版 request，解码一直抛「请求失败（HTTP 200）」，列表永远是空的。
     func fetchShares() async throws -> SharesResponse {
-        try await request(path: "/api/v1/me/shares")
+        let resp: SharesResponse = try await requestResponse(path: "/api/v1/me/shares")
+        guard resp.ok else { throw APIError(message: resp.error ?? "加载分享列表失败") }
+        return resp
     }
 
     /// POST /api/v1/me/shares —— 分享我的基础日历给同事（toUsername 是对方账号名/手机号）。
     /// 只分享基础日历（方式/班组/基准日/班组名），不含调班/请假/加班、不含工资。
+    /// 返回体是 {ok, share}，不是 {ok, data}，所以走 requestResponse。
     func shareSchedule(toUsername: String, note: String? = nil) async throws -> ScheduleShare {
         var body: [String: Any] = ["toUsername": toUsername]
         if let note, !note.isEmpty { body["note"] = note }
-        return try await request(path: "/api/v1/me/shares", method: "POST", jsonBody: body)
+        let resp: ShareCreateResponse = try await requestResponse(path: "/api/v1/me/shares", method: "POST", jsonBody: body)
+        guard resp.ok, let share = resp.share else {
+            throw APIError(message: resp.error ?? "分享失败")
+        }
+        return share
     }
 
     /// GET /api/v1/me/shares/:id?year=&month= —— 看一条分享的基础日历（指定月份）。
+    /// 返回体是 {ok, share, year, month, days}，不是 {ok, data}，所以走 requestResponse。
     func fetchShareMonth(id: String, year: Int, month: Int) async throws -> [ShareMonthDay] {
         struct ShareMonthResponse: Decodable {
+            var ok: Bool
             var share: ScheduleShare?
             var days: [ShareMonthDay]?
+            var error: String?
         }
-        let resp: ShareMonthResponse = try await request(
+        let resp: ShareMonthResponse = try await requestResponse(
             path: "/api/v1/me/shares/\(id)",
             query: ["year": String(year), "month": String(month)])
+        guard resp.ok else { throw APIError(message: resp.error ?? "加载分享班表失败") }
         return resp.days ?? []
     }
 
@@ -606,14 +620,21 @@ final class APIClient {
     }
 
     /// POST /api/v1/me/shares/:id/refresh —— 分享人基础轮次变了，更新快照。
+    /// 返回体是 {ok, share}，不是 {ok, data}，所以走 requestResponse。
     func refreshShare(id: String) async throws -> ScheduleShare {
-        try await request(path: "/api/v1/me/shares/\(id)/refresh", method: "POST")
+        let resp: ShareCreateResponse = try await requestResponse(path: "/api/v1/me/shares/\(id)/refresh", method: "POST")
+        guard resp.ok, let share = resp.share else {
+            throw APIError(message: resp.error ?? "更新快照失败")
+        }
+        return share
     }
 
     /// POST /api/v1/me/shares/:id/link —— 生成分享链接/口令（对方点开就能看基础日历）。
+    /// 返回体是 {ok, token, url}，不是 {ok, data}，所以走 requestResponse。
     func createShareLink(id: String) async throws -> String {
-        struct LinkResponse: Decodable { var url: String?; var token: String? }
-        let resp: LinkResponse = try await request(path: "/api/v1/me/shares/\(id)/link", method: "POST")
+        struct LinkResponse: Decodable { var ok: Bool; var url: String?; var token: String?; var error: String? }
+        let resp: LinkResponse = try await requestResponse(path: "/api/v1/me/shares/\(id)/link", method: "POST")
+        guard resp.ok else { throw APIError(message: resp.error ?? "生成链接失败") }
         return resp.url ?? ""
     }
 
