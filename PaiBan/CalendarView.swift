@@ -1,16 +1,16 @@
 import SwiftUI
 import UIKit
 
-/// 日历格固定高 64pt；网格外框总高固定 414pt（6 行 × 64 + 5 × 6），行距恒定 6pt。
+/// 日历格固定高 54pt；网格外框总高固定 344pt（6 行 × 54 + 5 × 4），行距恒定 4pt。
 /// 固定 6 行（1.3.2.006，老爷 2026-11-28 12:53 亲口令「行距不一样，你改改我看看吧」）：
 /// 所有月都补满 42 格，5 行的月多一行下月开头的暗色日期，行距、行位置全月一致，
 /// 慢拖时两页的行严丝合缝，不再错位。
-private let calendarCellHeight: CGFloat = 64
-private let calendarGridHeight: CGFloat = 6 * 64 + 5 * 6
+private let calendarCellHeight: CGFloat = 54
+private let calendarGridHeight: CGFloat = 6 * 54 + 5 * 4
 private func calendarRowSpacing(weeks: Int) -> CGFloat {
-    // 固定 6 行：行距恒定 6pt（1.3.2.006）。以前按行数自适应（5 行 23.5pt、6 行 6pt），
-    // 慢拖时两页行错位；现在 weeks 恒为 6，行距、行位置全月一致。总高 414pt、格高 64pt 不变。
-    6
+    // 固定 6 行：行距恒定 4pt（1.3.2.006）。以前按行数自适应（5 行 23.5pt、6 行 6pt），
+    // 慢拖时两页行错位；现在 weeks 恒为 6，行距、行位置全月一致。总高 344pt、格高 54pt 不变。
+    4
 }
 
 /// 排班页：原生月历。每个日期格里的班次 pill 都是同一固定高度（24pt、通栏圆角），
@@ -505,15 +505,15 @@ struct CalendarView: View {
             // pagePadding 传 0：白卡自带 12pt 内边距，两页白卡之间自然有 24pt 白色间距，
             // 不粘连；再加 16pt 会把卡片挤窄、还让落点整体右移 16pt、周六列被右边缘切掉
             //（2026-11-28 实测：网格比星期栏右移 16pt，周六 pill 被切约 12pt）。
-            // 每页高度由卡片自己定（星期栏 + 414pt 网格 + 12pt 内边距，全月恒定），
-            // 不再在分页器上写死 414pt（那是旧结构、卡片在外面的高度）。
+            // 每页高度由卡片自己定（星期栏 + 344pt 网格 + 12pt 内边距，全月恒定），
+            // 不再在分页器上写死 344pt（那是旧结构、卡片在外面的高度）。
             SmoothMonthPager(monthOffsets: monthOffsets, selectedOffset: selectedOffsetBinding, pagePadding: 0, onMidpointPageChange: { offset in
                 titleState.update(to: baseIndex + offset)
             }, onScrollingChange: { scrolling in
                 titleState.setScrolling(scrolling)
             }) { offset in
                 let ym = yearMonth(from: baseIndex + offset)
-                VStack(spacing: 4) {
+                VStack(spacing: 2) {
                     weekdayHeader
                     MonthPageView(
                         year: ym.year, month: ym.month,
@@ -950,7 +950,7 @@ struct MonthPageView: View {
     ///（缓存，只算一次）。格子总数恒为 42（6 周 × 7），行数恒为 6。
     /// 1.1.4：原来是 LazyVGrid，滑页中预取回来写 @Published、视图重算，
     /// LazyVGrid 懒加载重排、格子错位。改成固定 VStack + HStack：
-    /// 每格固定 64pt、7 列写死，格子永远在固定位置。
+    /// 每格固定 54pt、7 列写死，格子永远在固定位置。
     /// 1.3.2.004：格子算法抽成静态纯函数——父视图预加载 21 页时调这一份，
     /// 本页兜底也调这一份，不另写一份算法（两份算法迟早对不上）。
     /// 1.3.2.006（老爷 2026-11-28 12:53 亲口令「行距不一样，你改改我看看吧」）：
@@ -1121,7 +1121,7 @@ struct MonthPageView: View {
 /// 法定节假日左上角绿“假”、调休上班日红“班”；当天描绿边。
 /// 关键：所有班次的 pill 都是同一固定高度 24pt、通栏、圆角；
 /// 双班时在同一个 24pt 高度里上下叠两个 11pt 小 pill，不撑高格子。
-/// 整格固定 64pt（日期行 26 + 间距 2 + pill 24 + 上下边距 8），行距恒定 6pt。
+/// 整格固定 54pt（日期行 24 + 间距 2 + pill 24 + 上下边距 4），行距恒定 4pt。
 /// 1.1.3：阳历数字 18→16pt（收一收、别太高）；日期与色块间距 4→2pt；
 /// 1.2.2：窄屏（<400pt，如 iPhone 15 的 393pt）阳历数字 16→15pt + 缩放兜底，
 /// 左右两列 12/9→11/8——之前两位数的号在窄屏上被截成「…」。
@@ -1292,7 +1292,7 @@ struct DayCell: View {
                 lunarColumn
             }
         }
-        .frame(height: 26)
+        .frame(height: 24)
     }
 
     /// 左列：法定假/班标 + 请假标上下叠（11pt 宽）。
