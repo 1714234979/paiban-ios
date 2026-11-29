@@ -1635,6 +1635,9 @@ struct ChangelogView: View {
             }
             if UpdateChecker.installedChannel == "beta" {
                 Section("内测版") {
+                    changelog(version: "1.3.3.007", items: [
+                        "改密码、换手机号发验证码改用各自的短信模版：改密码走修改密码模版，换手机号走改绑手机号模版，不再都用登录模版",
+                    ])
                     changelog(version: "1.3.3.006", items: [
                         "退出登录白卡、注销账号、引导页卡片、手动排班完成、反馈行标题点任意位置都响应",
                         "工资设置页：基本工资、奖金系数、养老月扣、岗位、学历、入职时间、缺员补贴起止日期补上说明",
@@ -2380,7 +2383,7 @@ struct ChangePhoneSheet: View {
         oldSending = true
         defer { oldSending = false }
         do {
-            try await store.api.sendSmsCode(phone: oldPhone)
+            try await store.api.sendSmsCode(phone: oldPhone, scenario: "rebind")
             oldCountdown = 60
             Task {
                 while oldCountdown > 0 {
@@ -2431,7 +2434,7 @@ struct ChangePhoneSheet: View {
         newSending = true
         defer { newSending = false }
         do {
-            try await store.api.sendSmsCode(phone: newPhone.trimmingCharacters(in: .whitespaces))
+            try await store.api.sendSmsCode(phone: newPhone.trimmingCharacters(in: .whitespaces), scenario: "rebind")
             newCodeSent = true
             newCountdown = 60
             Task {
@@ -2647,7 +2650,7 @@ struct ChangePasswordSheet: View {
         sending = true
         defer { sending = false }
         do {
-            try await store.api.sendSmsCode(phone: phone)
+            try await store.api.sendSmsCode(phone: phone, scenario: "changePassword")
             countdown = 60
             Task {
                 while countdown > 0 {
