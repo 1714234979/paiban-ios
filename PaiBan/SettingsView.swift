@@ -1507,6 +1507,13 @@ struct ChangelogView: View {
             // 另一组直接不显示。按 UpdateChecker.installedChannel 定。
             if UpdateChecker.installedChannel != "beta" {
                 Section("正式版") {
+                    changelog(version: "1.3.4", items: [
+                        "日历上下间距收紧了",
+                        "日历里每格的阳历数字改成在格子正中间",
+                        "分享班表给同事时，列表能正常显示了",
+                        "新手引导点「以后再说」就直接退出",
+                        "没有内测权限的人装着内测版时，检查更新直接推正式版",
+                    ])
                     changelog(version: "1.3.3", items: [
                         "排班页和工资页滑动更顺了，月份左右滑跟手，标题不再错位、跳月，切月更快",
                         "界面统一翻新，深色模式分层更清楚，卡片和分隔线更干净，深色下字重自动降一档，金额、日期用等宽数字",
