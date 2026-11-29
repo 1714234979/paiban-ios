@@ -10,6 +10,7 @@ import UIKit // 1.3.2.017：保存成功轻震动用 UIImpactFeedbackGenerator�
 /// 最后 PUT /me/profile 保存 rotation + team 并标记 onboardingDone=true。
 struct OnboardingView: View {
     @Environment(AppStore.self) private var store: AppStore
+    @Environment(\.dismiss) private var dismiss
 
     @State private var step = 0
     @State private var method: String = "periodic"   // manual / periodic
@@ -324,10 +325,16 @@ struct OnboardingView: View {
     }
 
     /// “以后再说”：只标记引导完成，班组和倒班方式全用默认值（周期 A 方式、B 班）。
+    /// “以后再说”：新用户用默认值（四班三倒·连休式 + B 班）；已引导过的用户从设置页
+    /// 重进时只退出、不写默认值——写默认值会把配好的班组重置成 B 班并多写一条换班记录。
     private func skipAll() async {
         errorText = nil
         isBusy = true
         defer { isBusy = false }
+        if store.user?.onboardingDone == true {
+            dismiss()
+            return
+        }
         do {
             try await store.saveProfile(team: team, paySettings: nil, onboardingDone: true)
             try await seedInitialTeamHistory()

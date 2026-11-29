@@ -184,7 +184,20 @@ enum UpdateChecker {
     /// 按装的版本那条线评回包：内测版看公开的 beta.ios，正式版看 latestVersion。
     /// 有新版且有下载链接 → .updateAvailable（把版号/链接/说明换成那条线的），
     /// 否则 .upToDate。调用方（Store）按 CheckResult 决定清不清除排队的提示。
-    private static func evaluate(info: VersionInfo) -> CheckResult {
+    /// 1.3.3.008：没内测权限（isBetaTester == false）、装的却是内测版时，直推正式版
+    /// （两条线不同，正式版号哪怕更低也推——被移出内测的人不用再手动装正式版）；
+    /// isBetaTester 是 nil（没登录、不知道）时保持老行为，不擅自推正式版。
+    /// 有内测权限的人走内测线不变，想换正式版去开发者选项切渠道。
+    private static func evaluate(info: VersionInfo, isBetaTester: Bool? = nil) -> CheckResult {
+        if installedChannel == "beta", isBetaTester == false {
+            guard let offered = offeredVersion(for: "stable", in: info),
+                  !isSameVersion(offered.version, currentVersion) else { return .upToDate }
+            var out = info
+            out.latestVersion = offered.version
+            out.downloadUrl = offered.downloadUrl
+            out.releaseNotes = offered.releaseNotes ?? info.releaseNotes
+            return .updateAvailable(out)
+        }
         let channel = installedChannel
         guard let offered = offeredVersion(for: channel, in: info) else {
             AppLogger.shared.log("查更新：装的 \(currentVersion)（\(channel)），那条线没发新版", tag: "Update")
@@ -213,10 +226,10 @@ enum UpdateChecker {
     /// 回包里公开的 beta.ios（见 offeredVersion），不再依赖认证。
     /// 1.3.2.015：先查再比——「稍后」按版本记：只对点过「稍后」的那个版本不再弹，
     /// 出了更新的版本照样弹。旧版是先看日期、当天点过就直接不查，新版当天收不到。
-    static func checkAfterLaunch(api: APIClient) async -> CheckResult {
+    static func checkAfterLaunch(api: APIClient, isBetaTester: Bool? = nil) async -> CheckResult {
         do {
             let info = try await api.fetchVersion(channel: installedChannel)
-            let result = evaluate(info: info)
+            let result = evaluate(info: info, isBetaTester: isBetaTester)
             if case .updateAvailable(let offered) = result,
                isDismissed(version: offered.latestVersion) {
                 return .upToDate
@@ -282,10 +295,10 @@ enum UpdateChecker {
     /// 1.3.0.007：跟 checkAfterLaunch 同理，走装的版本那条线（installedChannel），
     /// 不用存的偏好——不然偏好是 stable 时手动查也只能查到正式版，内测版永远查不出来。
     /// 1.3.0.012：内测线直接读公开的 beta.ios（见 offeredVersion），不再依赖认证。
-    static func checkManually(api: APIClient) async -> ManualResult {
+    static func checkManually(api: APIClient, isBetaTester: Bool? = nil) async -> ManualResult {
         do {
             let info = try await api.fetchVersion(channel: installedChannel)
-            switch evaluate(info: info) {
+            switch evaluate(info: info, isBetaTester: isBetaTester) {
             case .updateAvailable(let offered):
                 return .updateAvailable(offered)
             case .upToDate, .failed:

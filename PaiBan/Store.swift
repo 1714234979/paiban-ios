@@ -2012,7 +2012,7 @@ final class AppStore {
             serverKind = api.serverKind
         }
         guard serverReachable || api.baseURL != nil else { return }
-        switch await UpdateChecker.checkAfterLaunch(api: api) {
+        switch await UpdateChecker.checkAfterLaunch(api: api, isBetaTester: user?.isBetaTester) {
         case .updateAvailable(let info):
             pendingUpdate = info
         case .upToDate:
@@ -2049,7 +2049,7 @@ final class AppStore {
             updateNotice = "现在连不上服务器，稍后再试"
             return
         }
-        switch await UpdateChecker.checkManually(api: api) {
+        switch await UpdateChecker.checkManually(api: api, isBetaTester: user?.isBetaTester) {
         case .updateAvailable(let info):
             pendingUpdate = info
         case .upToDate:
