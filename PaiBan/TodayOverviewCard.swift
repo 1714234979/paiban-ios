@@ -13,13 +13,26 @@ import UIKit
 /// 呼吸脉冲只在上班中（.working）时开。
 /// 预估小字（1.3.2.018 加回）：上班前/上班中/两班之间显示全日预估「预估 ¥XXX」；
 /// 下班后不显示（金额就是全额），休息/无权限时占位藏起来。
+/// 下次上班倒计时（1.3.4.003，老爷 2026-11-30 07:00 亲口令）：今天休息/请假时，
+/// 时间行改显示「下次上班 M月d日 班次」，状态行改成橙色圆点 + 「距上班 HH:MM:SS」每秒走；
+/// 上班日/下班后一字不动，金额列照样 opacity 0 占位，卡高不变。
 struct TodayOverviewCard: View {
+    /// 下次上班（1.3.4.003）：今天休息/请假时卡片显示的倒计时目标。
+    /// 由调用方从 viewTeam 的实际日程往后找；nil = 今天上班，或 30 天内找不到，卡片保持原样。
+    struct NextWorkDay: Equatable {
+        let date: Date
+        let dateText: String   // "12月1日"
+        let shiftName: String  // "早班" / "早班 + 中班"
+        let start: Date        // 当天第一个班次的开始时刻
+    }
+
     let dateText: String           // "2026年11月28日 周六"
     let myTeam: String             // "B"
     let isViewingOtherTeam: Bool   // 当前是否在看其他班组
     let shiftName: String          // "中班" / "早班 + 中班" / "休息" / "请假（年假）" / "—"
     let shiftTime: String?         // "16:00–24:00"，休息/请假/无数据时为 nil（卡片内透明占位保高度）
     let day: DaySchedule?          // 今天的日程（nil = 今日数据未到）
+    let nextWorkDay: NextWorkDay?  // 今天休息/请假时的下次上班（nil = 今天上班，或 30 天内找不到）
     let earlyRate: Double
     let midRate: Double
     let inputs: PayCalc.DayEstimateInputs
@@ -114,21 +127,28 @@ struct TodayOverviewCard: View {
         TimelineView(.periodic(from: Date(), by: 1)) { context in
             let now = context.date
             let state = liveState(now: now)
+            // 休息日且有下次上班：时间行改显示下次上班，状态行改显示倒计时（1.3.4.003）。
+            // 今天上班 / 下班后 / 找不到下次上班时 nextWork 为 nil，以下各行一字不动。
+            let nextWork: NextWorkDay? = {
+                guard let state, case .rest = state else { return nil }
+                return nextWorkDay
+            }()
             HStack(alignment: .bottom, spacing: 12) {
                 VStack(alignment: .leading, spacing: 6) {
                     // 1.3.3.004：班次名与时间上下排——名在上放大加粗，时间在下原字号；
                     // 没时间（休息/请假/无数据）时同字号透明占位，卡高纹丝不动。
+                    // 1.3.4.003：休息日有下次上班时，时间行显示「下次上班 M月d日 班次」。
                     Text(shiftName)
                         .font(.system(size: 18, weight: .bold))
                         .foregroundStyle(.primary)
-                    Text(shiftTime ?? "08:00–16:00")
+                    Text(nextWork.map { "下次上班 \($0.dateText) \($0.shiftName)" } ?? (shiftTime ?? "08:00–16:00"))
                         .font(.system(size: 14, weight: .medium))
                         .monospacedDigit()
                         .foregroundStyle(.primary.opacity(0.84))
-                        .opacity(shiftTime == nil ? 0 : 1)
+                        .opacity(nextWork != nil ? 1 : (shiftTime == nil ? 0 : 1))
                     HStack(spacing: 6) {
-                        statusDot(state: state)
-                        Text(statusText(state: state, now: now))
+                        statusDot(state: state, nextWork: nextWork)
+                        Text(statusText(state: state, now: now, nextWork: nextWork))
                             .font(.system(size: 12))
                             .foregroundStyle(.secondary)
                             .monospacedDigit()
@@ -167,7 +187,9 @@ struct TodayOverviewCard: View {
 
     /// 状态圆点色（沿用旧 TodayStatusLine 映射）：上班中/已下班绿，
     /// 上班前/两班之间橙，休息/请假灰；今日数据未到时灰。
-    private func dotColor(state: PayCalc.TodayLiveState?) -> Color {
+    /// 1.3.4.003：休息日有下次上班时，倒计时圆点是橙色（和上班前一致）。
+    private func dotColor(state: PayCalc.TodayLiveState?, nextWork: NextWorkDay? = nil) -> Color {
+        if nextWork != nil, let state, case .rest = state { return .orange }
         guard let state else { return .gray }
         switch state {
         case .rest: return .gray
@@ -179,7 +201,11 @@ struct TodayOverviewCard: View {
     }
 
     /// 状态文案 = 旧 countdownText 逻辑（倒计时每秒走）。
-    private func statusText(state: PayCalc.TodayLiveState?, now: Date) -> String {
+    /// 1.3.4.003：休息日有下次上班时，显示「距上班 HH:MM:SS」（小时数不封顶）。
+    private func statusText(state: PayCalc.TodayLiveState?, now: Date, nextWork: NextWorkDay? = nil) -> String {
+        if let nextWork, let state, case .rest = state {
+            return "距上班 " + durationText(from: now, to: nextWork.start)
+        }
         guard let state else { return "—" }
         switch state {
         case .rest:
@@ -207,12 +233,12 @@ struct TodayOverviewCard: View {
     /// 状态圆点：上班中时带呼吸脉冲光晕（减弱动态效果时不脉冲，只留实心点）。
     /// 脉冲与不脉冲共用 10pt 外框，列宽不变、行高不变。
     @ViewBuilder
-    private func statusDot(state: PayCalc.TodayLiveState?) -> some View {
+    private func statusDot(state: PayCalc.TodayLiveState?, nextWork: NextWorkDay? = nil) -> some View {
         if isWorking(state) && !reduceMotion {
-            PulsingDot(color: dotColor(state: state))
+            PulsingDot(color: dotColor(state: state, nextWork: nextWork))
         } else {
             Circle()
-                .fill(dotColor(state: state))
+                .fill(dotColor(state: state, nextWork: nextWork))
                 .frame(width: 6.5, height: 6.5)
                 .frame(width: 10, height: 10)
         }

@@ -394,6 +394,7 @@ struct CalendarView: View {
             shiftName: todayShiftName,
             shiftTime: todayShiftTime,
             day: store.todaySchedule,
+            nextWorkDay: nextWorkDay,
             earlyRate: inputs.earlyRate,
             midRate: inputs.midRate,
             inputs: inputs.inputs,
@@ -450,6 +451,30 @@ struct CalendarView: View {
         guard let day = store.todaySchedule else { return nil }
         if day.onLeave == true || day.isRest { return nil }
         return day.displayTime
+    }
+
+    /// 下次上班（1.3.4.003，老爷 2026-11-30 07:00 亲口令）：今天休息/请假时，
+    /// 从明天起往后找最近一个上班的日子。用 viewTeam 的实际日程（store.dayFor：
+    /// 月缓存含调班/请假，没有才按轮次算），不是只按基础轮班推；班次名与
+    /// todayShiftName 同款（双班 "早班 + 中班"）。30 天内找不到就 nil，
+    /// 卡片保持原样（只显示「今日休息」），不编、不崩。
+    private var nextWorkDay: TodayOverviewCard.NextWorkDay? {
+        guard let today = store.todaySchedule, today.onLeave == true || today.isRest else { return nil }
+        let cal = DateUtil.calendar
+        let startOfToday = cal.startOfDay(for: Date())
+        for offset in 1...30 {
+            guard let date = cal.date(byAdding: .day, value: offset, to: startOfToday) else { continue }
+            guard let day = store.dayFor(dateString: DateUtil.string(from: date)) else { continue }
+            if day.onLeave == true || day.isRest { continue }
+            let segments = PayCalc.todaySegments(shift: day.shift, day: date)
+            guard let first = segments.first else { continue }
+            let parts = ShiftStyle.parts(of: day.shift)
+            let shiftName = parts.count > 1 ? parts.joined(separator: " + ") : day.shift
+            let comps = cal.dateComponents([.month, .day], from: date)
+            let dateText = "\(comps.month ?? 0)月\(comps.day ?? 0)日"
+            return TodayOverviewCard.NextWorkDay(date: date, dateText: dateText, shiftName: shiftName, start: first.start)
+        }
+        return nil
     }
 
     /// 月份标题栏（重做，老爷 2026-11-28 14:30 亲口令）：共用的 MonthHeaderView——
