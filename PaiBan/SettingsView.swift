@@ -635,11 +635,13 @@ struct PaySettingsView: View {
     // 1.3.2.018（老爷 2026-11-28 21:23/21:25 亲口令）：数值默认改空白，让用户自己输；
     // 缺员补贴期限改 1 年（开始当天、结束一年后，不再是 3 个月）；
     // 首次工资默认改非首次（不是，之前拿过）。
-    @State private var shortageAmountText = ""
+    // 1.3.3.006（老爷 2026-11-29 亲口令）：水电费默认 0、缺员补贴金额默认 0、
+    // 科室绩效奖金默认 4000（跟公式兜底 4000 对得上）；其余数值仍空白。
+    @State private var shortageAmountText = "0"
     @State private var shortageStartDate = Date()
     @State private var shortageEndDate = Calendar.current.date(byAdding: .month, value: 12, to: Date()) ?? Date()
-    @State private var utilitiesText = ""
-    @State private var deptPerfText = ""
+    @State private var utilitiesText = "0"
+    @State private var deptPerfText = "4000"
     @State private var hireYear = Calendar.current.component(.year, from: Date())
     @State private var hireMonth = Calendar.current.component(.month, from: Date())
     /// 今年是不是第一次拿工资（2026-11-27 修订版，第 4.4 条）：默认 false（非首次）。
@@ -921,6 +923,10 @@ struct PaySettingsView: View {
                 Text("每月工资均为预估，与实际发放有出入属正常")
                     .font(.caption)
                     .foregroundColor(.secondary)
+                // 1.3.3.006（老爷 2026-11-29 亲口令）：没填的项按默认值算，预估会不准。
+                Text("没填的项按默认值算，预估工资会算不准")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
                 if let saveMessage {
                     Text(saveMessage)
                         .font(.caption)
@@ -939,6 +945,8 @@ struct PaySettingsView: View {
         // 1.3.2.018（老爷 2026-11-28 21:23/21:25 亲口令）：数值默认改空白，没填过
         // 就留空、让用户自己输，不再预填 2420 / 1.0 / 475.04 / 0 / 4000 / 5 这些数；
         // 入职时间默认当天（当年当月，往前翻着改）；首次工资默认非首次。
+        // 1.3.3.006（老爷 2026-11-29 亲口令）：水电费、缺员补贴金额、科室绩效奖金
+        // 改回默认 0 / 0 / 4000；其余仍空白。只改没存过值时的默认显示，存过的数照旧。
         baseSalaryText = settings?.baseSalary.map { moneyText($0) } ?? ""
         bonusCoefText = settings?.bonusCoef.map { String(format: "%.1f", $0) } ?? ""
         // 养老月扣框里显示的是“基数 × 8%”；没填过缴费基数就留空，不按全局默认基数 5938 预填。
@@ -947,11 +955,11 @@ struct PaySettingsView: View {
         housingFundText = settings?.housingFund.map { moneyText($0) } ?? ""
         position = settings?.position ?? "员工"
         education = settings?.education ?? "其他"
-        shortageAmountText = settings?.shortageSubsidy?.amount.map { moneyText($0) } ?? ""
+        shortageAmountText = settings?.shortageSubsidy?.amount.map { moneyText($0) } ?? "0"
         if let s = settings?.shortageSubsidy?.startDate, let d = DateUtil.date(from: s) { shortageStartDate = d }
         if let e = settings?.shortageSubsidy?.endDate, let d = DateUtil.date(from: e) { shortageEndDate = d }
-        utilitiesText = settings?.utilities.map { moneyText($0) } ?? ""
-        deptPerfText = settings?.deptPerf.map { moneyText($0) } ?? ""
+        utilitiesText = settings?.utilities.map { moneyText($0) } ?? "0"
+        deptPerfText = settings?.deptPerf.map { moneyText($0) } ?? "4000"
         // 入职时间默认当天（当年当月）；剩余年休假默认空白；首次工资默认非首次。
         let now = Date()
         hireYear = settings?.hireYear ?? Calendar.current.component(.year, from: now)
@@ -1623,6 +1631,8 @@ struct ChangelogView: View {
                         "退出登录白卡、注销账号、引导页卡片、手动排班完成、反馈行标题点任意位置都响应",
                         "工资设置页：基本工资、奖金系数、养老月扣、岗位、学历、入职时间、缺员补贴起止日期补上说明",
                         "工资页预加载：填完工资设置后后台算好前后 5 年，滑动切月接着算；正在算的月份显示加载中",
+                        "工资设置页：水电费默认 0、缺员补贴金额默认 0、科室绩效奖金默认 4000",
+                        "工资设置页底部提醒：没填的项按默认值算，预估工资会算不准",
                     ])
                     changelog(version: "1.3.3.005", items: [
                         "退出登录及全站卡片按钮现在点框内任意位置都响应，不用非得点到文字上",

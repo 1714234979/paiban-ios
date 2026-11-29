@@ -466,6 +466,10 @@ struct PayGuideView: View {
                     .frame(width: 120)
                     .fieldBackground()
             }
+            // 1.3.3.006（老爷 2026-11-29 亲口令）：没填的项按默认值算，预估会不准。
+            Text("没填的项按默认值算，预估工资会算不准")
+                .appFont(size: AppFont.caption)
+                .foregroundColor(.secondary)
         }
     }
 
@@ -510,6 +514,10 @@ struct PayGuideView: View {
                 }
                 .pickerStyle(.menu)
             }
+            // 1.3.3.006（老爷 2026-11-29 亲口令）：没填的项按默认值算，预估会不准。
+            Text("没填的项按默认值算，预估工资会算不准")
+                .appFont(size: AppFont.caption)
+                .foregroundColor(.secondary)
         }
     }
 
