@@ -574,6 +574,13 @@ final class APIClient {
         try await request(path: "/api/v1/holidays", query: ["year": String(year)])
     }
 
+    /// POST /api/v1/holidays/refresh?year= —— 真刷新：服务端重新拉取该年节假日再回包。
+    /// GET 只读缓存，点「更新」走这里才拿得到新数据。公开接口，不用登录。
+    /// 同一年两次刷新至少隔 10 分钟，隔内回缓存（refreshed:false），不是故障。
+    func refreshHolidays(year: Int) async throws -> HolidaysResponse {
+        try await request(path: "/api/v1/holidays/refresh", method: "POST", query: ["year": String(year)])
+    }
+
     // MARK: 共享班表（1.2.7.001，第 24 条）
 
     /// GET /api/v1/me/shares —— 我分享出去的 + 同事分享给我的。

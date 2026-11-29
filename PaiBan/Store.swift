@@ -1845,6 +1845,21 @@ final class AppStore {
         return map
     }
 
+    /// 手动点「更新」走真刷新：POST 强制服务端重新拉取该年节假日。
+    /// 成功合进 holidays 并把 holidaysUpdatedAt 设成服务端回的 updatedAt；
+    /// 失败直接抛错（调用方要给用户一句实话，不静默吞掉）。
+    func forceRefreshHolidays(year: Int) async throws -> [String: HolidayDay] {
+        let resp = try await api.refreshHolidays(year: year)
+        var map: [String: HolidayDay] = [:]
+        for d in resp.days ?? [] { map[d.date] = d }
+        if map.isEmpty {
+            throw APIError(message: "节假日接口回了空数据")
+        }
+        holidays.merge(map) { _, new in new }
+        if let updatedAt = resp.updatedAt { holidaysUpdatedAt = updatedAt }
+        return map
+    }
+
     /// 启动时检查节假日更新：服务端 version 回的 holidaysUpdatedAt 变了就拉取新数据并刷新日历。
     /// 只刷新节假日标注，不动排班数据。失败静默（用内置表顶着）。
     func checkHolidaysUpdate() async {

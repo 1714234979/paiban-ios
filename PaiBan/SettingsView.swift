@@ -18,6 +18,7 @@ struct SettingsView: View {
     @State private var reminderOn = ShiftReminder.isEnabled
     @State private var showReminderDeniedAlert = false
     @State private var isRefreshingHolidays = false
+    @State private var holidayRefreshNote: String?
 
     /// 账号与安全入口的副标题：昵称 · 手机号（脱敏，未绑就写未绑定）。
     private var accountSubtitle: String {
@@ -331,7 +332,9 @@ struct SettingsView: View {
     }
 
     /// 节假日入口副标题：只到日期（更新频率是年度级，精确到分秒显得噪杂）。
+    /// 手动点「更新」后的短暂状态（成功/失败）优先显示，2.5 秒后恢复成日期。
     private var holidaySubtitle: String {
+        if let note = holidayRefreshNote { return note }
         if let updatedAt = store.holidaysUpdatedAt, !updatedAt.isEmpty {
             return "更新于 \(String(DateUtil.localDateTime(fromISO: updatedAt).prefix(10)))"
         }
@@ -362,13 +365,23 @@ struct SettingsView: View {
     }
 
 
-    /// 手动刷新节假日（当年 + 下一年）。
+    /// 手动刷新节假日（当年 + 下一年）：走真刷新接口，成功/失败都在副标题给一句实话，2.5 秒后恢复成日期。
     private func refreshHolidaysNow() async {
         isRefreshingHolidays = true
         defer { isRefreshingHolidays = false }
         let year = DateUtil.yearMonth(of: Date()).year
-        _ = await store.refreshHolidays(year: year)
-        _ = await store.refreshHolidays(year: year + 1)
+        do {
+            _ = try await store.forceRefreshHolidays(year: year)
+            _ = try await store.forceRefreshHolidays(year: year + 1)
+            holidayRefreshNote = "已更新到 \(year)、\(year + 1) 年节假日"
+        } catch {
+            holidayRefreshNote = "没连上节假日接口，先用内置表顶着"
+        }
+        let note = holidayRefreshNote
+        Task {
+            try? await Task.sleep(nanoseconds: 2_500_000_000)
+            if holidayRefreshNote == note { holidayRefreshNote = nil }
+        }
     }
 
     /// 给个好评：标准系统评分弹窗。
@@ -1642,6 +1655,9 @@ struct ChangelogView: View {
             }
             if UpdateChecker.installedChannel == "beta" {
                 Section("内测版") {
+                    changelog(version: "1.3.4.001", items: [
+                        "节假日数据点「更新」现在真的会刷新了",
+                    ])
                     changelog(version: "1.3.3.010", items: [
                         "日历上下间距收紧了",
                     ])
