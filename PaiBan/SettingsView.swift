@@ -115,7 +115,7 @@ struct SettingsView: View {
                 NavigationLink {
                     WidgetsView().toolbar(.hidden, for: .tabBar)
                 } label: {
-                    settingsRow(icon: "square.grid.2x2", title: "桌面与锁屏小组件", subtitle: "5 款组件 · 支持桌面与锁屏")
+                    settingsRow(icon: "square.grid.2x2", title: "桌面与锁屏小组件", subtitle: "\(store.payAccess ? 7 : 5) 款组件 · 支持桌面与锁屏")
                 }
 
                 // 节假日数据：右侧轻量「更新」文字按钮，点后转圈。
@@ -545,6 +545,9 @@ struct AccountSecurityView: View {
                         .padding(.vertical, 12)
                 }
                 .buttonStyle(.plain)
+                // 1.3.3.005：背景画在 Button 上、label 只有 Text，点按范围原来只剩文字；
+                // 加 contentShape 让整张白卡都能点。
+                .contentShape(Rectangle())
                 .background(AppStyle.surface1)
                 .cornerRadius(AppStyle.cardRadius)
                 // 注销账号（1.3.2.018）：点开先弹提醒（30 天后删全部数据，30 天内重新注册可找回），
@@ -558,6 +561,8 @@ struct AccountSecurityView: View {
                         .frame(maxWidth: .infinity, alignment: .center)
                 }
                 .buttonStyle(.plain)
+                // 1.3.3.005：同退出登录，整行都能点。
+                .contentShape(Rectangle())
                 .disabled(cancelling)
             }
             .padding(.horizontal, 16)
@@ -1562,6 +1567,13 @@ struct ChangelogView: View {
             }
             if UpdateChecker.installedChannel == "beta" {
                 Section("内测版") {
+                    changelog(version: "1.3.3.005", items: [
+                        "退出登录及全站卡片按钮现在点框内任意位置都响应，不用非得点到文字上",
+                        "小组件介绍图四个角的主屏幕底色清掉了",
+                        "新增今日班次小组件（小号）：今天的班次与倒计时，不显示工资",
+                        "新增班次倒计时小组件（锁屏）：今天的班次与上下班倒计时，不显示工资",
+                        "小组件介绍页按工资权限显示：有工资权限 7 张卡，没有 5 张卡",
+                    ])
                     changelog(version: "1.3.3.004", items: [
                         "排班页顶卡班次名移到时间上方并放大",
                         "更换手机号改成四步流程：验证原手机、输入新手机号、验证新手机、更换成功",
@@ -2600,7 +2612,7 @@ struct ChangePasswordSheet: View {
     }
 }
 
-/// 小组件页（1.2.7.006 重写）：五张带预览图的介绍卡片 + 数据同步。
+/// 小组件页（1.2.7.006 重写）：七张带预览图的介绍卡片（有工资权限 7 张、没有 5 张）+ 数据同步。
 /// 密钥彻底拿掉：不再生成、不再显示、不再让用户填。小组件只走设备直连。
 /// 数据同步是实测的：点「刷新小组件数据」就当场跑一次设备直连拉数，
 /// 成功只弹轻量 Toast「已刷新」，失败才在页面里直说原因，不再只让老爷去桌面看。
@@ -2622,14 +2634,18 @@ struct WidgetsView: View {
             // 四角已磨成圆角透明底，直接用；AI 生成那 4 张不用（数据对不上），没放进 App。
             // 1.2.9.003：五张全是真实裁图（今日/本周/本月/工资/锁屏）；没有双周这个小组件，
             // 双周那张拿掉；本月工资和锁屏今日已挣两张只有开了工资权限才显示（钱跟着 payAccess 走）。
+            // 1.3.3.005：新加两张无工资版（小号今日班次、锁屏班次倒计时），对所有人显示，
+            // 图里不带钱；有工资权限看到 7 张，没有看到 5 张。
             Section("小组件介绍") {
                 introCard(image: "WidgetIntroToday", title: "今日排班", desc: "小号：今天的班次、倒计时与今日预估工资", imageWidth: 200)
+                introCard(image: "WidgetIntroTodayLite", title: "今日班次", desc: "小号：今天的班次与倒计时，不显示工资", imageWidth: 200)
                 introCard(image: "WidgetIntroWeek", title: "本周排班", desc: "中号：本周七天班次，当天高亮")
                 introCard(image: "WidgetIntroMonth", title: "本月日历", desc: "大号：整月网格与班次色块，当天高亮")
                 if store.payAccess {
                     introCard(image: "WidgetIntroPay", title: "本月工资", desc: "中号：本月应发、实发工资与实发奖金")
                     introCard(image: "WidgetIntroLock", title: "今日已挣", desc: "锁屏：今天已挣多少钱、还剩多久下班")
                 }
+                introCard(image: "WidgetIntroLockCountdown", title: "班次倒计时", desc: "锁屏：今天的班次与上下班倒计时")
             }
 
             Section("数据同步") {

@@ -205,6 +205,9 @@ struct ManualScheduleView: View {
                     .padding(.vertical, 8)
                     .background(AppStyle.navyAdaptive)
                     .clipShape(Capsule())
+                    // 1.3.3.005：背景画在 Button 上、label 只有文字，点按范围原来只剩文字；
+                    // 加 contentShape 让整个胶囊都能点（形状跟可见的胶囊一致）。
+                    .contentShape(Capsule())
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 10)

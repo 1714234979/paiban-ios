@@ -219,6 +219,9 @@ struct OnboardingView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(modeId == mode.id ? Color.blue.opacity(0.08) : Color(.secondarySystemBackground))
                     .cornerRadius(10)
+                    // 1.3.3.005：背景画在 Button 上、label 只有 HStack，点按范围原来只剩文字；
+                    // 加 contentShape 让整张卡都能点。
+                    .contentShape(Rectangle())
                 }
             }
             ForEach(RotationModes.comingSoon, id: \.category) { item in

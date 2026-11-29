@@ -2,7 +2,7 @@ import WidgetKit
 import SwiftUI
 
 // 小组件视图（App 与小组件扩展共用）：
-// 小组件本体（PaiBanWidget.swift）只留 Provider + 五个 Widget 结构；
+// 小组件本体（PaiBanWidget.swift）只留 Provider + 七个 Widget 结构；
 // 调试图（WidgetPreviewGallery，DEBUG）也直接渲染同一套视图，出图与真机一致。
 
 struct Entry: TimelineEntry {
@@ -587,6 +587,111 @@ struct LockWidgetView: View {
     private var countdownPrefix: String {
         if case .before = entry.live { return "距上班 " }
         return "还剩 "
+    }
+}
+
+/// 锁屏倒计时（无工资版，1.3.3.005）：圆形 + 矩形。只显示今天班次 + 上下班倒计时，不显示钱。
+/// 倒计时：上班前 → 距上班；上班中 → 距下班；两班之间 → 距上班（下一班）；
+/// 下班后 → 只留班次；休息/请假 → 休/假，不带倒计时。
+struct LockCountdownView: View {
+    @Environment(\.widgetFamily) var family
+    let entry: Entry
+    let snapshot: WidgetSnapshot
+    /// 画廊/预览显式指定圆形或矩形（\.widgetFamily 是只读 KeyPath，不能用 .environment 注入）。
+    var overrideFamily: WidgetFamily? = nil
+
+    var body: some View {
+        switch overrideFamily ?? family {
+        case .accessoryCircular:
+            circularView
+        case .accessoryRectangular:
+            rectangularView
+        default:
+            circularView
+        }
+    }
+
+    private var circularView: some View {
+        Group {
+            if let today = snapshot.today {
+                if today.onLeave {
+                    Text("假")
+                        .font(.title2).bold()
+                        .foregroundColor(.secondary)
+                } else if today.shift == "休息" {
+                    Text("休")
+                        .font(.title2).bold()
+                        .foregroundColor(ShiftStyle.color(for: "休息"))
+                } else if let range = countdownRange {
+                    VStack(spacing: 0) {
+                        Text(shiftPillText(today.shift))
+                            .font(.title2).bold()
+                            .foregroundColor(shiftPillColor(today.shift))
+                            .minimumScaleFactor(0.6)
+                        Text(timerInterval: range, countsDown: true)
+                            .font(.caption2)
+                            .monospacedDigit()
+                            .minimumScaleFactor(0.6)
+                    }
+                } else {
+                    // 下班后：只留班次。
+                    Text(shiftPillText(today.shift))
+                        .font(.title2).bold()
+                        .foregroundColor(shiftPillColor(today.shift))
+                        .minimumScaleFactor(0.6)
+                }
+            }
+        }
+        .widgetURL(URL(string: "paiban://schedule"))
+    }
+
+    private var rectangularView: some View {
+        Group {
+            if let today = snapshot.today {
+                if today.onLeave {
+                    Text("今日请假")
+                        .font(.headline)
+                } else if today.shift == "休息" {
+                    Text("今日休息")
+                        .font(.headline)
+                } else {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(today.shift)
+                            .appFont(size: AppFont.headline, weight: 600).monospacedDigit()
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                        if let range = countdownRange {
+                            HStack(spacing: 2) {
+                                Text(countdownPrefix)
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
+                                Text(timerInterval: range, countsDown: true)
+                                    .font(.caption)
+                                    .monospacedDigit()
+                            }
+                        }
+                        // 下班后：只留班次，不显示第二行。
+                    }
+                }
+            }
+        }
+        .widgetURL(URL(string: "paiban://schedule"))
+    }
+
+    /// 倒计时区间（同锁屏工资版）：上班前 → 到上班；上班中 → 到下班；两班之间 → 到下一班。
+    private var countdownRange: ClosedRange<Date>? {
+        switch entry.live {
+        case .before(let start, _): return entry.date...start
+        case .working(let end, _, _): return entry.date...end
+        case .between(let nextStart, _, _): return entry.date...nextStart
+        default: return nil
+        }
+    }
+
+    /// 倒计时前缀：上班中是「距下班」，上班前/两班之间是「距上班」。
+    private var countdownPrefix: String {
+        if case .working = entry.live { return "距下班 " }
+        return "距上班 "
     }
 }
 
