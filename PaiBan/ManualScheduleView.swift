@@ -198,16 +198,16 @@ struct ManualScheduleView: View {
 
             HStack {
                 Spacer()
-                Button("完成") { dismiss() }
-                    .font(.headline)
-                    .foregroundColor(.white)
-                    .padding(.horizontal, 20)
-                    .padding(.vertical, 8)
-                    .background(AppStyle.navyAdaptive)
-                    .clipShape(Capsule())
-                    // 1.3.3.005：背景画在 Button 上、label 只有文字，点按范围原来只剩文字；
-                    // 加 contentShape 让整个胶囊都能点（形状跟可见的胶囊一致）。
-                    .contentShape(Capsule())
+                Button { dismiss() } label: {
+                    Text("完成")
+                        .font(.headline)
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 20)
+                        .padding(.vertical, 8)
+                        // 1.3.3.006：背景放 label 里（contentShape 放 Button 上不起效）；整个胶囊都能点。
+                        .background(AppStyle.navyAdaptive)
+                        .clipShape(Capsule())
+                }
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 10)

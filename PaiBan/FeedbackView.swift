@@ -271,11 +271,11 @@ struct FeedbackView: View {
                         .appFont(size: AppFont.caption)
                         .foregroundColor(.secondary)
                 }
+                // 1.3.3.006：contentShape 放 label 里（放 Button 上不起效），整行都能点；
+                // 外围 12pt 内边距带仍是死区（背景在父卡上，改它要动回复框结构，这版不动）。
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            // 1.3.3.005：卡片背景画在父 VStack 上，标题行加 contentShape 保证整行都能点
-            //（外围 12pt 内边距带仍是死区，改它要动回复框结构，这版不动）。
-            .contentShape(Rectangle())
             if expandedFile == item.file {
                 Divider()
                 replyThread(item)

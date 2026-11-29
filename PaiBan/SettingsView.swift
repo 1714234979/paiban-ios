@@ -543,13 +543,11 @@ struct AccountSecurityView: View {
                         .foregroundColor(.primary)
                         .frame(maxWidth: .infinity, alignment: .center)
                         .padding(.vertical, 12)
+                        // 1.3.3.006：背景放 label 里（contentShape 放 Button 上不起效，.005 只剩四个字能按）；整张白卡都能点。
+                        .background(AppStyle.surface1)
+                        .cornerRadius(AppStyle.cardRadius)
                 }
                 .buttonStyle(.plain)
-                // 1.3.3.005：背景画在 Button 上、label 只有 Text，点按范围原来只剩文字；
-                // 加 contentShape 让整张白卡都能点。
-                .contentShape(Rectangle())
-                .background(AppStyle.surface1)
-                .cornerRadius(AppStyle.cardRadius)
                 // 注销账号（1.3.2.018）：点开先弹提醒（30 天后删全部数据，30 天内重新注册可找回），
                 // 确认后调服务端注销接口，成功后清本地登录态、回登录页。
                 Button {
@@ -559,10 +557,10 @@ struct AccountSecurityView: View {
                         .appFont(size: AppFont.bodySmall)
                         .foregroundColor(.red)
                         .frame(maxWidth: .infinity, alignment: .center)
+                        // 1.3.3.006：contentShape 放 label 里（放 Button 上不起效），整行都能点。
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                // 1.3.3.005：同退出登录，整行都能点。
-                .contentShape(Rectangle())
                 .disabled(cancelling)
             }
             .padding(.horizontal, 16)
@@ -1567,6 +1565,9 @@ struct ChangelogView: View {
             }
             if UpdateChecker.installedChannel == "beta" {
                 Section("内测版") {
+                    changelog(version: "1.3.3.006", items: [
+                        "退出登录白卡、注销账号、引导页卡片、手动排班完成、反馈行标题点任意位置都响应",
+                    ])
                     changelog(version: "1.3.3.005", items: [
                         "退出登录及全站卡片按钮现在点框内任意位置都响应，不用非得点到文字上",
                         "小组件介绍图四个角的主屏幕底色清掉了",
