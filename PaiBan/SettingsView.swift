@@ -661,7 +661,12 @@ struct PaySettingsView: View {
         Form {
             Section {
                 HStack {
-                    Text("基本工资")
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("基本工资")
+                        Text("照工资条上的月基本工资填。")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
                     Spacer()
                     TextField("输入金额", text: $baseSalaryText)
                         .keyboardType(.decimalPad)
@@ -670,7 +675,12 @@ struct PaySettingsView: View {
                         .fieldBackground()
                 }
                 HStack {
-                    Text("奖金系数")
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("奖金系数")
+                        Text("奖金按这个系数算。")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
                     Spacer()
                     TextField("输入系数", text: $bonusCoefText)
                         .keyboardType(.decimalPad)
@@ -679,7 +689,12 @@ struct PaySettingsView: View {
                         .fieldBackground()
                 }
                 HStack {
-                    Text("养老月扣")
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("养老月扣")
+                        Text("照工资条填，用来反推社保缴费基数。")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
                     Spacer()
                     TextField("输入金额", text: $pensionText)
                         .keyboardType(.decimalPad)
@@ -711,18 +726,45 @@ struct PaySettingsView: View {
                         .frame(width: 120)
                         .fieldBackground()
                 }
-                Picker("岗位", selection: $position) {
-                    ForEach(positions, id: \.self) { p in
-                        Text(p).tag(p)
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("岗位")
+                        Text("选自己的岗位，显示在工资页上。")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
                     }
-                }
-                Picker("学历", selection: $education) {
-                    ForEach(educations, id: \.self) { e in
-                        Text(e).tag(e)
+                    Spacer()
+                    Picker("", selection: $position) {
+                        ForEach(positions, id: \.self) { p in
+                            Text(p).tag(p)
+                        }
                     }
+                    .labelsHidden()
+                    .fixedSize(horizontal: true, vertical: false)
                 }
                 HStack {
-                    Text("入职时间")
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("学历")
+                        Text("教育补贴：专科每月补 50，本科每月补 100。")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                    Spacer()
+                    Picker("", selection: $education) {
+                        ForEach(educations, id: \.self) { e in
+                            Text(e).tag(e)
+                        }
+                    }
+                    .labelsHidden()
+                    .fixedSize(horizontal: true, vertical: false)
+                }
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("入职时间")
+                        Text("只到月份，用来算工龄津贴。")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
                     Spacer()
                     // 38 条：这行太挤（入职时间 + 年份 Picker + 年 + 月份 Picker + 月），
                     // 年份的值被压到只剩两位数宽、折成「20」/「18」两行。Picker 的「年份」/
@@ -826,14 +868,24 @@ struct PaySettingsView: View {
                 // DatePicker 一宽一窄；这里把日期按钮定宽 150pt，两边一样宽。
                 // 期限默认 1 年（开始当天、结束一年后）。
                 HStack {
-                    Text("开始日期")
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("开始日期")
+                        Text("从这天起，缺员补贴每月计入奖金。")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
                     Spacer()
                     DatePicker("", selection: $shortageStartDate, displayedComponents: .date)
                         .labelsHidden()
                         .frame(width: 150)
                 }
                 HStack {
-                    Text("结束日期")
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("结束日期")
+                        Text("到这天为止，过了缺员补贴就不计了。")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
                     Spacer()
                     DatePicker("", selection: $shortageEndDate, displayedComponents: .date)
                         .labelsHidden()
@@ -1567,6 +1619,7 @@ struct ChangelogView: View {
                 Section("内测版") {
                     changelog(version: "1.3.3.006", items: [
                         "退出登录白卡、注销账号、引导页卡片、手动排班完成、反馈行标题点任意位置都响应",
+                        "工资设置页：基本工资、奖金系数、养老月扣、岗位、学历、入职时间、缺员补贴起止日期补上说明",
                     ])
                     changelog(version: "1.3.3.005", items: [
                         "退出登录及全站卡片按钮现在点框内任意位置都响应，不用非得点到文字上",
