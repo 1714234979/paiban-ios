@@ -80,14 +80,16 @@ struct Provider: TimelineProvider {
 struct PaiBanWidgetBundle: WidgetBundle {
     var body: some Widget {
         TodayWidget()
+        TodayLiteWidget()
         WeekWidget()
         PayWidget()
         MonthWidget()
         LockWidget()
+        LockCountdownWidget()
     }
 }
 
-// MARK: - 五个组件
+// MARK: - 七个组件
 
 /// 小：今日班次 + 倒计时 + 今日预估工资。点进排班页。
 struct TodayWidget: Widget {
@@ -165,6 +167,41 @@ struct LockWidget: Widget {
         }
         .configurationDisplayName("今日已挣")
         .description("锁屏上看今天已挣多少钱、还剩多久下班。")
+        .supportedFamilies([.accessoryCircular, .accessoryRectangular])
+    }
+}
+
+/// 小（无工资版，1.3.3.005）：今日班次 + 倒计时，不显示钱。
+/// 钱那行强制关——快照的 payAccess 在这里置 false，不管登录账号有没有工资权限，
+/// 这个组件都不带钱。复用 TodayWidgetView（钱那行本来就按快照 payAccess 藏），不改现有 TodayWidget。
+struct TodayLiteWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: "TodayLiteWidget", provider: Provider()) { entry in
+            if var snap = entry.snapshot {
+                snap.payAccess = false
+                TodayWidgetView(entry: entry, snapshot: snap)
+            } else {
+                WidgetPlaceholderView()
+            }
+        }
+        .configurationDisplayName("今日班次")
+        .description("今天的班次与倒计时，不显示工资。")
+        .supportedFamilies([.systemSmall])
+    }
+}
+
+/// 锁屏倒计时（无工资版，1.3.3.005）：圆形 + 矩形。只显示今天班次 + 上下班倒计时，不显示钱。
+struct LockCountdownWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: "LockCountdownWidget", provider: Provider()) { entry in
+            if let snap = entry.snapshot {
+                LockCountdownView(entry: entry, snapshot: snap)
+            } else {
+                LockPlaceholderView()
+            }
+        }
+        .configurationDisplayName("班次倒计时")
+        .description("锁屏上看今天的班次与上下班倒计时。")
         .supportedFamilies([.accessoryCircular, .accessoryRectangular])
     }
 }
