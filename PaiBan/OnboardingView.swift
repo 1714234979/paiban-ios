@@ -360,6 +360,7 @@ struct PayGuideView: View {
     @State private var baseSalaryText = ""
     @State private var bonusCoefText = ""
     @State private var pensionText = ""
+    @State private var housingFundText = ""
     @State private var position = "员工"
     // 1.3.2.018（老爷 2026-11-28 21:23/21:25 亲口令）：数值默认改空白；入职时间默认当天。
     @State private var hireYear = Calendar.current.component(.year, from: Date())
@@ -497,6 +498,20 @@ struct PayGuideView: View {
                     .frame(width: 120)
                     .fieldBackground()
             }
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("公积金")
+                    Text("月扣金额，照工资条上的实际数填；不填按 0 算")
+                        .appFont(size: AppFont.caption)
+                        .foregroundColor(.secondary)
+                }
+                Spacer()
+                TextField("输入金额", text: $housingFundText)
+                    .keyboardType(.decimalPad)
+                    .multilineTextAlignment(.trailing)
+                    .frame(width: 120)
+                    .fieldBackground()
+            }
             if let base = derivedBase {
                 HStack {
                     Text("社保缴费基数")
@@ -586,6 +601,7 @@ struct PayGuideView: View {
         baseSalaryText = settings?.baseSalary.map { moneyText($0) } ?? ""
         bonusCoefText = settings?.bonusCoef.map { String(format: "%.1f", $0) } ?? ""
         pensionText = settings?.contributionBase.map { moneyText(PayCalc.round2($0 * 0.08)) } ?? ""
+        housingFundText = settings?.housingFund.map { moneyText($0) } ?? ""
         position = settings?.position ?? "员工"
         let now = Date()
         hireYear = settings?.hireYear ?? Calendar.current.component(.year, from: now)
@@ -600,7 +616,8 @@ struct PayGuideView: View {
         return String(value)
     }
 
-    /// 完成：校验 → 保存 6 项设定 → 记引导完成、关弹窗。
+    /// 完成：校验 → 保存设定 → 记引导完成、关弹窗。
+    /// 公积金填了才发（0–10000，和公积金弹窗同一口径）；空着不发这个键，不洗掉服务端已有的值。
     private func finish() async {
         errorText = nil
         isBusy = true
@@ -618,10 +635,20 @@ struct PayGuideView: View {
             errorText = "剩余年休假天数要在 0–365 之间"
             return
         }
+        let housingFundTrimmed = housingFundText.trimmingCharacters(in: .whitespaces)
+        var housingFund: Double?
+        if !housingFundTrimmed.isEmpty {
+            guard let hf = Double(housingFundTrimmed), hf >= 0, hf <= 10000 else {
+                errorText = "公积金要在 0–10000 之间"
+                return
+            }
+            housingFund = hf
+        }
         var settings: [String: Any] = [:]
         settings["baseSalary"] = baseSalary
         settings["bonusCoef"] = bonusCoef
         if let base = derivedBase { settings["contributionBase"] = base }
+        if let hf = housingFund { settings["housingFund"] = hf }
         settings["position"] = position
         settings["hireYear"] = hireYear
         settings["hireMonth"] = hireMonth

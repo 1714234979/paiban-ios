@@ -1662,6 +1662,10 @@ struct ChangelogView: View {
             }
             if UpdateChecker.installedChannel == "beta" {
                 Section("内测版") {
+                    changelog(version: "1.3.5.001", items: [
+                        "改排班可以改成休息了",
+                        "工资引导里能填公积金了",
+                    ])
                     changelog(version: "1.3.4.004", items: [
                         "个税扣款带负号了",
                         "共享班表页不显示底栏了",

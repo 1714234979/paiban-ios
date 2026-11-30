@@ -479,8 +479,8 @@ struct DayDetailView: View {
 
     // MARK: 自己改排班（点某天直接改这天的班，走单日覆盖接口）
 
-    /// 改排班的可选班次：5 个（没有"休息"，想恢复原班次用已有的「删除这次调班」）。
-    private var editShiftOptions: [String] { ["日班", "中班", "早班", "早中班", "日中班"] }
+    /// 改排班的可选班次：6 个（想恢复原班次用已有的「删除这次调班」）。
+    private var editShiftOptions: [String] { ["日班", "中班", "早班", "早中班", "日中班", "休息"] }
 
     /// 这天有没有对方班组的调班记录：partner 不为空，或是还班日/替班日
     /// （paybackDate/coverDate）。有就不能直接改排班，先取消调班再改。
@@ -506,7 +506,7 @@ struct DayDetailView: View {
         showEditShiftForm = true
     }
 
-    /// 改排班表单：5 个班次选项（默认当天现在的班次）+ 确认修改。
+    /// 改排班表单：6 个班次选项（默认当天现在的班次）+ 确认修改。
     /// 守规矩：选的和现在一样不让改（按钮直接置灰）；等服务端回话再报成功，失败显示服务端原话；
     /// 成功后刷新当月日历和工资页，详情里头部卡的班次跟着变成改后的班。
     /// 1.3.2.018：撤销提示只在当天已有改班/调班记录时才显示（没调过班的日子根本没有
@@ -520,11 +520,6 @@ struct DayDetailView: View {
                 .foregroundColor(.secondary)
             ForEach(editShiftOptions, id: \.self) { shift in
                 editShiftOptionRow(shift)
-            }
-            if shownDay.overridden == true {
-                Text("没有「休息」：想恢复原来的班，用下面的「删除这次调班」。")
-                    .appFont(size: AppFont.caption)
-                    .foregroundColor(.secondary)
             }
             submitButton("确认修改", loading: editShiftSaving, disabled: editShiftSelection == shownDay.shift) {
                 Task { await submitEditShift() }
@@ -544,9 +539,12 @@ struct DayDetailView: View {
                 Text(shift)
                     .appFont(size: AppFont.bodySmall, weight: 700)
                     .foregroundColor(.primary)
-                Text(ShiftStyle.timeRange(for: shift))
-                    .appFont(size: AppFont.bodySmall)
-                    .foregroundColor(.secondary)
+                // 休息没有时段：timeRange("休息") 本来就是 "休息"，不重复显示。
+                if shift != "休息" {
+                    Text(ShiftStyle.timeRange(for: shift))
+                        .appFont(size: AppFont.bodySmall)
+                        .foregroundColor(.secondary)
+                }
                 Spacer()
                 if editShiftSelection == shift {
                     Image(systemName: "checkmark.circle.fill")
