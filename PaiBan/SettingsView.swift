@@ -1520,6 +1520,13 @@ struct ChangelogView: View {
             // 另一组直接不显示。按 UpdateChecker.installedChannel 定。
             if UpdateChecker.installedChannel != "beta" {
                 Section("正式版") {
+                    changelog(version: "1.3.5", items: [
+                        "节假日能手动更新了",
+                        "换班组提示改成完整句子",
+                        "分享页加了「打开分享链接」",
+                        "休息日显示下次上班，倒计时在走",
+                        "工资页个税的负号显示对了，分享页不再露出底栏，反馈按钮看得更清楚了",
+                    ])
                     changelog(version: "1.3.4", items: [
                         "日历上下间距收紧了",
                         "日历里每格的阳历数字改成在格子正中间",
