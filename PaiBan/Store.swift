@@ -1673,22 +1673,21 @@ final class AppStore {
         let now = Date()
         let cal = Calendar.current
         let year = cal.component(.year, from: now)
-        let today = cal.startOfDay(for: now)
-        /// 某天起 30 天内（含当天）才提醒。
-        func inWindow(month: Int, day: Int) -> Bool {
-            guard let start = cal.date(from: DateComponents(year: year, month: month, day: day)),
-                  let end = cal.date(byAdding: .day, value: 29, to: start) else { return false }
-            return today >= start && today <= end
-        }
-        if inWindow(month: 2, day: 18) && pensionReminderYear != year
+        let month = cal.component(.month, from: now)
+        let day = cal.component(.day, from: now)
+        // 只在日期后 30 天内弹（含当天）；按月日写死，闰年也不跑偏。
+        let pensionInWindow = (month == 2 && day >= 18) || (month == 3 && day <= 19)
+        let housingFundInWindow = (month == 8 && day >= 18) || (month == 9 && day <= 17)
+        let socialBaseInWindow = month == 9
+        if pensionInWindow && pensionReminderYear != year
             && u.paySettings?.contributionBase != nil {
             needsPensionReminder = true
         }
-        if inWindow(month: 8, day: 18) && housingFundReminderYear != year
+        if housingFundInWindow && housingFundReminderYear != year
             && u.paySettings?.housingFund != nil {
             needsHousingFundAnnualReminder = true
         }
-        if inWindow(month: 9, day: 1) && socialBaseReminderYear != year {
+        if socialBaseInWindow && socialBaseReminderYear != year {
             needsSocialBaseReminder = true
         }
     }
