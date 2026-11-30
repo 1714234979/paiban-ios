@@ -40,6 +40,11 @@ struct FeedbackView: View {
     @State private var isReplying = false
     @State private var replyError: String?
 
+    /// 发送按钮禁用态（未填描述或发送中）：浅灰底 + 深灰字，高对比度可读；启用态仍是深 navy 底 + 白字。
+    private var isSendDisabled: Bool {
+        message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isSending
+    }
+
     var body: some View {
         NavigationStack {
             ScrollView {
@@ -137,12 +142,12 @@ struct FeedbackView: View {
                         .appFont(size: AppFont.headline, weight: 600)
                         .frame(maxWidth: .infinity)
                         .frame(height: AppStyle.buttonHeight)
-                        .background(AppStyle.navyAdaptive)
-                        .foregroundColor(.white)
+                        .background(isSendDisabled ? Color(red: 229 / 255, green: 231 / 255, blue: 235 / 255) : AppStyle.navyAdaptive)
+                        .foregroundColor(isSendDisabled ? Color(red: 156 / 255, green: 163 / 255, blue: 175 / 255) : .white)
                         .cornerRadius(AppStyle.buttonRadius)
                 }
                 .buttonStyle(.plain)
-                .disabled(message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isSending)
+                .disabled(isSendDisabled)
 
                 Divider()
                     .padding(.top, 4)

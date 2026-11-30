@@ -723,7 +723,7 @@ private struct PayCompositionBar: View {
                     .foregroundColor(.secondary)
                     .padding(.vertical, 4)
             }
-            staticRow(title: "个税（累计预扣，税从奖金里扣）", valueText: store.moneyText(pay.incomeTax), bold: false, dimmed: (pay.incomeTax ?? 0) == 0)
+            staticRow(title: "个税（累计预扣，税从奖金里扣）", valueText: store.moneyText(pay.incomeTax), bold: false, deduction: true, dimmed: (pay.incomeTax ?? 0) == 0)
             staticRow(title: "实发奖金", valueText: store.moneyText(pay.bonusAfterTax), bold: true)
             }
             .padding(AppStyle.cardPadding)

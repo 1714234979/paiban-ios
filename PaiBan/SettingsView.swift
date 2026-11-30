@@ -1655,6 +1655,11 @@ struct ChangelogView: View {
             }
             if UpdateChecker.installedChannel == "beta" {
                 Section("内测版") {
+                    changelog(version: "1.3.4.004", items: [
+                        "个税扣款带负号了",
+                        "共享班表页不显示底栏了",
+                        "反馈页没填内容时，发送按钮更清晰了",
+                    ])
                     changelog(version: "1.3.4.003", items: [
                         "休息日顶卡加了下次上班倒计时",
                     ])

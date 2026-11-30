@@ -275,7 +275,7 @@ struct CalendarView: View {
             }
         }
         .navigationDestination(isPresented: $showShareSchedule) {
-            ShareScheduleView()
+            ShareScheduleView().toolbar(.hidden, for: .tabBar)
         }
         .navigationDestination(isPresented: $showManualSchedule) {
             ManualScheduleView()
