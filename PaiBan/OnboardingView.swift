@@ -758,3 +758,226 @@ struct HousingFundPromptView: View {
         }
     }
 }
+
+/// 养老保险年度提醒（2026-12-01，老爷定）：每年 1 月五险按新基数扣，
+/// 每年 2 月 18 日起提醒一次，让用户查今年的养老保险月扣金额、重新填。
+/// 输入框留空不预填（和公积金弹窗同一规矩）；当前值只显示一行。
+/// 保存：基数 = round2(养老月扣 ÷ 0.08)，走 saveProfile；保存和「以后再说」
+/// 都记今年已提醒（今年不再弹）。
+struct PensionReminderView: View {
+    @Environment(AppStore.self) private var store: AppStore
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var pensionText = ""
+    @State private var errorText: String?
+    @State private var isBusy = false
+
+    private var currentPension: Double? {
+        store.user?.paySettings?.contributionBase.map { PayCalc.round2($0 * 0.08) }
+    }
+
+    var body: some View {
+        NavigationStack {
+            VStack(alignment: .leading, spacing: AppStyle.sectionSpacing) {
+                Text("每年 1 月五险按新基数扣。查一下今年的养老保险月扣金额，照工资条填。")
+                    .appFont(size: AppFont.bodySmall)
+                    .foregroundColor(.secondary)
+                if let currentPension {
+                    Text("当前：¥\(PayCalc.jsNum(currentPension))/月")
+                        .appFont(size: AppFont.bodySmall)
+                        .foregroundColor(.secondary)
+                }
+                HStack {
+                    Text("养老月扣")
+                    Spacer()
+                    TextField("输入金额", text: $pensionText)
+                        .keyboardType(.decimalPad)
+                        .multilineTextAlignment(.trailing)
+                        .frame(width: 140)
+                        .fieldBackground()
+                }
+                .font(.body)
+                if let errorText {
+                    Text(errorText)
+                        .appFont(size: AppFont.bodySmall)
+                        .foregroundColor(.red)
+                }
+                Spacer()
+                Button {
+                    Task { await save() }
+                } label: {
+                    if isBusy {
+                        ProgressView()
+                    } else {
+                        Text("保存")
+                    }
+                }
+                .buttonStyle(.borderedProminent)
+                .frame(maxWidth: .infinity)
+                .disabled(isBusy)
+            }
+            .padding(AppStyle.pagePadding)
+            .navigationTitle("更新养老保险")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button("以后再说") { store.markPensionReminderShown() }
+                        .disabled(isBusy)
+                }
+            }
+        }
+    }
+
+    /// 保存：养老月扣须大于 0（和引导第 2 步同一口径）；空着不保存——
+    /// 提示填了再保存，不填就点右上角「以后再说」。
+    private func save() async {
+        errorText = nil
+        let trimmed = pensionText.trimmingCharacters(in: .whitespaces)
+        if trimmed.isEmpty {
+            errorText = "还没填数：填了再保存，不填就点「以后再说」"
+            return
+        }
+        guard let pension = Double(trimmed), pension > 0 else {
+            errorText = "养老月扣要填一个大于 0 的数"
+            return
+        }
+        isBusy = true
+        defer { isBusy = false }
+        do {
+            let base = PayCalc.round2(pension / 0.08)
+            try await store.saveProfile(paySettings: ["contributionBase": base])
+            // 1.3.3.006：基数改了就是工资设置改了，清旧缓存重算当月、预热 5 年（和公积金弹窗同一路）。
+            await store.refreshPayAfterSettingsChange()
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            store.markPensionReminderShown()
+            dismiss()
+        } catch {
+            errorText = (error as? APIError)?.message ?? error.localizedDescription
+        }
+    }
+}
+
+/// 公积金年度提醒（2026-12-01，老爷定）：每年 7 月公积金按新基数扣，
+/// 每年 8 月 18 日起提醒一次，让用户查今年的公积金月扣金额、重新填。
+/// 输入框留空不预填（和公积金一次弹窗同一规矩）；当前值只显示一行。
+/// 校验 0–10000，和现有弹窗同一口径；保存和「以后再说」都记今年已提醒。
+/// 公积金没填时不走这个，走现有的一次弹窗。
+struct HousingFundAnnualReminderView: View {
+    @Environment(AppStore.self) private var store: AppStore
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var housingFundText = ""
+    @State private var errorText: String?
+    @State private var isBusy = false
+
+    private var currentHousingFund: Double? {
+        store.user?.paySettings?.housingFund
+    }
+
+    var body: some View {
+        NavigationStack {
+            VStack(alignment: .leading, spacing: AppStyle.sectionSpacing) {
+                Text("每年 7 月公积金按新基数扣。查一下今年的公积金月扣金额，照工资条填。")
+                    .appFont(size: AppFont.bodySmall)
+                    .foregroundColor(.secondary)
+                if let currentHousingFund {
+                    Text("当前：¥\(PayCalc.jsNum(currentHousingFund))/月")
+                        .appFont(size: AppFont.bodySmall)
+                        .foregroundColor(.secondary)
+                }
+                HStack {
+                    Text("公积金")
+                    Spacer()
+                    TextField("输入金额", text: $housingFundText)
+                        .keyboardType(.decimalPad)
+                        .multilineTextAlignment(.trailing)
+                        .frame(width: 140)
+                        .fieldBackground()
+                }
+                .font(.body)
+                if let errorText {
+                    Text(errorText)
+                        .appFont(size: AppFont.bodySmall)
+                        .foregroundColor(.red)
+                }
+                Spacer()
+                Button {
+                    Task { await save() }
+                } label: {
+                    if isBusy {
+                        ProgressView()
+                    } else {
+                        Text("保存")
+                    }
+                }
+                .buttonStyle(.borderedProminent)
+                .frame(maxWidth: .infinity)
+                .disabled(isBusy)
+            }
+            .padding(AppStyle.pagePadding)
+            .navigationTitle("更新公积金")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button("以后再说") { store.markHousingFundAnnualReminderShown() }
+                        .disabled(isBusy)
+                }
+            }
+        }
+    }
+
+    /// 保存：0–10000；空着不保存——提示填了再保存，不填就点右上角「以后再说」。
+    private func save() async {
+        errorText = nil
+        let trimmed = housingFundText.trimmingCharacters(in: .whitespaces)
+        if trimmed.isEmpty {
+            errorText = "还没填数：填了再保存，不填就点「以后再说」"
+            return
+        }
+        guard let value = Double(trimmed), value >= 0, value <= 10000 else {
+            errorText = "公积金要在 0–10000 之间"
+            return
+        }
+        isBusy = true
+        defer { isBusy = false }
+        do {
+            try await store.saveProfile(paySettings: ["housingFund": value])
+            await store.refreshPayAfterSettingsChange()
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            store.markHousingFundAnnualReminderShown()
+            dismiss()
+        } catch {
+            errorText = (error as? APIError)?.message ?? error.localizedDescription
+        }
+    }
+}
+
+/// 社保基数提醒（2026-12-01，老爷定）：每年 9 月 1 日起提醒一次——山东省
+/// 8 月底—9 月初公布当年社保缴费基数上下限，低于新下限的从 9 月起按新下限扣，
+/// 还补扣 1—8 月差额。纯提醒，不用填任何东西，只一个「知道了」按钮。
+struct SocialBaseReminderView: View {
+    @Environment(AppStore.self) private var store: AppStore
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            VStack(alignment: .leading, spacing: AppStyle.sectionSpacing) {
+                Text("山东省公布了今年社保缴费基数上下限。缴费工资低于新下限的，从 9 月起按新下限扣，还会补扣 1—8 月的差额。发工资时去工资页核对一下社保扣款。")
+                    .appFont(size: AppFont.bodySmall)
+                    .foregroundColor(.secondary)
+                Spacer()
+                Button {
+                    store.markSocialBaseReminderShown()
+                    dismiss()
+                } label: {
+                    Text("知道了")
+                }
+                .buttonStyle(.borderedProminent)
+                .frame(maxWidth: .infinity)
+            }
+            .padding(AppStyle.pagePadding)
+            .navigationTitle("社保缴费基数公布了")
+            .navigationBarTitleDisplayMode(.inline)
+        }
+    }
+}

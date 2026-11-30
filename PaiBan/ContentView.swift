@@ -141,10 +141,21 @@ struct ContentView: View {
                         ForcedBindGateView(onEnterAnyway: { bindGateDismissedForSession = true })
                     } else {
                         MainTabView()
+                            // 年度工资提醒（2026-12-01）：养老保险 > 公积金一次弹窗 >
+                            // 公积金年度 > 社保基数；关掉一个，下一个该弹的再弹。
+                            .sheet(isPresented: Bindable(store).needsPensionReminder) {
+                                PensionReminderView()
+                            }
                             // 第 47 条：公积金没填时，弹一次窗让用户填（框里留空，照工资条填；
                             // 能关掉，没填的下次打开再弹，直到填了为止）。
                             .sheet(isPresented: Bindable(store).needsHousingFundPrompt) {
                                 HousingFundPromptView()
+                            }
+                            .sheet(isPresented: Bindable(store).needsHousingFundAnnualReminder) {
+                                HousingFundAnnualReminderView()
+                            }
+                            .sheet(isPresented: Bindable(store).needsSocialBaseReminder) {
+                                SocialBaseReminderView()
                             }
                             // 1.3.0.014：主界面稳了 2 秒后再查一次更新——冷启动那次检查可能
                             // 赶在开屏/切页动画里、或者解析服务器那一下还没稳，弹窗没弹出来

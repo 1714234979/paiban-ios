@@ -75,6 +75,10 @@ final class AppStore {
             if Self.userKey(for: oldValue) != Self.userKey(for: user) {
                 needsHousingFundPrompt = false
                 housingFundPromptEvaluatedThisSession = false
+                needsPensionReminder = false
+                needsHousingFundAnnualReminder = false
+                needsSocialBaseReminder = false
+                annualRemindersEvaluatedThisSession = false
             }
             // 第 30 条：工资权限刚开通（false→true）时，弹工资引导。
             checkPayGuide()
@@ -82,6 +86,8 @@ final class AppStore {
             checkPayAccessGranted()
             // 第 47 条：公积金没填时，弹一次窗让用户填。
             checkHousingFundPrompt()
+            // 年度工资提醒（2026-12-01）：2 月 18 日养老、8 月 18 日公积金、9 月 1 日社保基数。
+            checkAnnualReminders()
         }
     }
     var isStarting = true          // 启动中（正在选路 / 试登录）
@@ -1562,6 +1568,48 @@ final class AppStore {
     /// 下次启动重新评，没填的再弹，直到填了为止）。
     @ObservationIgnored private var housingFundPromptEvaluatedThisSession = false
 
+    /// 年度工资提醒（2026-12-01，老爷定）：五险每年 1 月、公积金每年 7 月各改一次基数，
+    /// 只改一次参数；每年 2 月 18 日提醒更新养老保险、8 月 18 日提醒更新公积金、
+    /// 9 月 1 日提醒核对社保扣款（山东省 8 月底—9 月初公布当年基数上下限）。
+    /// 每年各弹一次：保存 / 以后再说 / 知道了都记当年年份（按用户记本机）。
+    var needsPensionReminder = false
+    var needsHousingFundAnnualReminder = false
+    var needsSocialBaseReminder = false
+    /// 本次启动里已经评过一次年度提醒（评过就不再评，免得后台同步又弹出来；
+    /// 下次启动重新评，到了日期、今年还没提醒过的再弹）。
+    @ObservationIgnored private var annualRemindersEvaluatedThisSession = false
+
+    private var pensionReminderYearKey: String { "paiban.pensionReminderYear." + Self.userKey(for: user) }
+    private var housingFundReminderYearKey: String { "paiban.housingFundReminderYear." + Self.userKey(for: user) }
+    private var socialBaseReminderYearKey: String { "paiban.socialBaseReminderYear." + Self.userKey(for: user) }
+
+    private var pensionReminderYear: Int {
+        get { UserDefaults.standard.integer(forKey: pensionReminderYearKey) }
+        set { UserDefaults.standard.set(newValue, forKey: pensionReminderYearKey) }
+    }
+    private var housingFundReminderYear: Int {
+        get { UserDefaults.standard.integer(forKey: housingFundReminderYearKey) }
+        set { UserDefaults.standard.set(newValue, forKey: housingFundReminderYearKey) }
+    }
+    private var socialBaseReminderYear: Int {
+        get { UserDefaults.standard.integer(forKey: socialBaseReminderYearKey) }
+        set { UserDefaults.standard.set(newValue, forKey: socialBaseReminderYearKey) }
+    }
+
+    /// 年度提醒记今年已提醒：保存 / 以后再说 / 知道了都走这里，关开关、今年不再弹。
+    func markPensionReminderShown() {
+        pensionReminderYear = Calendar.current.component(.year, from: Date())
+        needsPensionReminder = false
+    }
+    func markHousingFundAnnualReminderShown() {
+        housingFundReminderYear = Calendar.current.component(.year, from: Date())
+        needsHousingFundAnnualReminder = false
+    }
+    func markSocialBaseReminderShown() {
+        socialBaseReminderYear = Calendar.current.component(.year, from: Date())
+        needsSocialBaseReminder = false
+    }
+
     private static func userKey(for profile: UserProfile?) -> String {
         profile?.id ?? profile?.username ?? ""
     }
@@ -1607,18 +1655,48 @@ final class AppStore {
         }
     }
 
+    /// 年度工资提醒（2026-12-01，老爷定）：只在主界面已就绪（引导已过）时才弹；
+    /// 引导页里不弹；没工资权限的不弹。每次启动只评一次。
+    /// 2 月 18 日起提醒更新养老保险（基数已填才提醒，没填的走引导）；
+    /// 8 月 18 日起提醒更新公积金（已填才提醒，没填的走现有的一次弹窗）；
+    /// 9 月 1 日起提醒核对社保扣款（纯提醒，不用填）。
+    private func checkAnnualReminders() {
+        guard !annualRemindersEvaluatedThisSession else { return }
+        guard let u = user, u.onboardingDone == true else { return }
+        guard u.payAccess ?? true else { return }
+        annualRemindersEvaluatedThisSession = true
+        let now = Date()
+        let cal = Calendar.current
+        let year = cal.component(.year, from: now)
+        let month = cal.component(.month, from: now)
+        let day = cal.component(.day, from: now)
+        if (month > 2 || (month == 2 && day >= 18)) && pensionReminderYear != year
+            && u.paySettings?.contributionBase != nil {
+            needsPensionReminder = true
+        }
+        if (month > 8 || (month == 8 && day >= 18)) && housingFundReminderYear != year
+            && u.paySettings?.housingFund != nil {
+            needsHousingFundAnnualReminder = true
+        }
+        if month >= 9 && socialBaseReminderYear != year {
+            needsSocialBaseReminder = true
+        }
+    }
+
     /// 工资引导走完了：记完成、记下当前权限；工资页的空状态随之消失（needsPaySetup
     /// 读的是 6 项设定，填完就不再是空状态）。PayGuideView 自己用 dismiss 关掉。
     func completePayGuide() {
         payGuideDone = true
         UserDefaults.standard.set(true, forKey: lastPayAccessKey)
         checkHousingFundPrompt()
+        checkAnnualReminders()
     }
 
     /// 工资引导点「以后再说」：这次不填了，但不记完成——工资页还是空状态，
     /// 下次点开工资页还会看到「填写工资设置」按钮。PayGuideView 自己用 dismiss 关掉。
     func skipPayGuide() {
         checkHousingFundPrompt()
+        checkAnnualReminders()
     }
 
     /// 小组件深链：paiban://schedule 进排班页，paiban://pay 进工资页。

@@ -1662,6 +1662,9 @@ struct ChangelogView: View {
             }
             if UpdateChecker.installedChannel == "beta" {
                 Section("内测版") {
+                    changelog(version: "1.3.5.002", items: [
+                        "每年 2 月 18 日提醒更新养老保险，8 月 18 日提醒更新公积金，9 月社保基数公布时提醒核对扣款。",
+                    ])
                     changelog(version: "1.3.5.001", items: [
                         "改排班可以改成休息了",
                         "工资引导里能填公积金了",
