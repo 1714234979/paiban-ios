@@ -1571,6 +1571,7 @@ final class AppStore {
     /// 年度工资提醒（2026-12-01，老爷定）：五险每年 1 月、公积金每年 7 月各改一次基数，
     /// 只改一次参数；每年 2 月 18 日提醒更新养老保险、8 月 18 日提醒更新公积金、
     /// 9 月 1 日提醒核对社保扣款（山东省 8 月底—9 月初公布当年基数上下限）。
+    /// 只在日期后 30 天内弹，过了窗口当年这次就不再弹，等明年。
     /// 每年各弹一次：保存 / 以后再说 / 知道了都记当年年份（按用户记本机）。
     var needsPensionReminder = false
     var needsHousingFundAnnualReminder = false
@@ -1660,6 +1661,10 @@ final class AppStore {
     /// 2 月 18 日起提醒更新养老保险（基数已填才提醒，没填的走引导）；
     /// 8 月 18 日起提醒更新公积金（已填才提醒，没填的走现有的一次弹窗）；
     /// 9 月 1 日起提醒核对社保扣款（纯提醒，不用填）。
+    /// 只在日期后 30 天内弹（含当天）：养老保险 2 月 18 日–3 月 19 日、
+    /// 公积金 8 月 18 日–9 月 17 日、社保基数 9 月 1 日–9 月 30 日；
+    /// 过了窗口当年这次就不再弹，等明年。不加窗口的话，新版 12 月第一次打开
+    /// 会把三个提醒一次全弹出来。
     private func checkAnnualReminders() {
         guard !annualRemindersEvaluatedThisSession else { return }
         guard let u = user, u.onboardingDone == true else { return }
@@ -1668,17 +1673,22 @@ final class AppStore {
         let now = Date()
         let cal = Calendar.current
         let year = cal.component(.year, from: now)
-        let month = cal.component(.month, from: now)
-        let day = cal.component(.day, from: now)
-        if (month > 2 || (month == 2 && day >= 18)) && pensionReminderYear != year
+        let today = cal.startOfDay(for: now)
+        /// 某天起 30 天内（含当天）才提醒。
+        func inWindow(month: Int, day: Int) -> Bool {
+            guard let start = cal.date(from: DateComponents(year: year, month: month, day: day)),
+                  let end = cal.date(byAdding: .day, value: 29, to: start) else { return false }
+            return today >= start && today <= end
+        }
+        if inWindow(month: 2, day: 18) && pensionReminderYear != year
             && u.paySettings?.contributionBase != nil {
             needsPensionReminder = true
         }
-        if (month > 8 || (month == 8 && day >= 18)) && housingFundReminderYear != year
+        if inWindow(month: 8, day: 18) && housingFundReminderYear != year
             && u.paySettings?.housingFund != nil {
             needsHousingFundAnnualReminder = true
         }
-        if month >= 9 && socialBaseReminderYear != year {
+        if inWindow(month: 9, day: 1) && socialBaseReminderYear != year {
             needsSocialBaseReminder = true
         }
     }
