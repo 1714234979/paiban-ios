@@ -1520,6 +1520,11 @@ struct ChangelogView: View {
             // 另一组直接不显示。按 UpdateChecker.installedChannel 定。
             if UpdateChecker.installedChannel != "beta" {
                 Section("正式版") {
+                    changelog(version: "1.3.6", items: [
+                        "改排班可以改成休息了",
+                        "工资引导里能填公积金了",
+                        "每年 2 月 18 日提醒更新养老保险，8 月 18 日提醒更新公积金，9 月社保基数公布时提醒核对扣款。",
+                    ])
                     changelog(version: "1.3.5", items: [
                         "节假日能手动更新了",
                         "换班组提示改成完整句子",
