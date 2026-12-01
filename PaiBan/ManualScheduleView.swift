@@ -88,11 +88,8 @@ struct ManualScheduleView: View {
 
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 7), spacing: 4) {
                     ForEach(0..<cellCount, id: \.self) { idx in
-                        if let date = {
-                            let day = idx - firstWeekday + 1
-                            guard day >= 1, day <= daysInMonth else { return nil }
-                            return DateUtil.calendar.date(from: DateComponents(year: year, month: month, day: day))
-                        }() {
+                        let day = idx - firstWeekday + 1
+                        if day >= 1, day <= daysInMonth, let date = DateUtil.calendar.date(from: DateComponents(year: year, month: month, day: day)) {
                         let disp: (label: String, color: Color) = {
                                     let code = store.rotation.manualShifts[DateUtil.string(from: date)] ?? "-"
                                     switch code {

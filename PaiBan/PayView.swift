@@ -329,8 +329,8 @@ private struct PayCompositionBar: View {
                                                 if isPayTBD {
                                                     let mode = store.rotation.mode
                                                             let hours = (mode?.shiftHours ?? 8)
-                                                            let counts = shiftCountsForMonth(year: year, month: month)
-                                                            let workShifts = counts.filter { $0.name != "休息" }.reduce(0) { $0 + $1.count }
+                                                            let tbdCounts = shiftCountsForMonth(year: year, month: month)
+                                                            let workShifts = tbdCounts.filter { $0.name != "休息" }.reduce(0) { $0 + $1.count }
                                                             VStack(alignment: .leading, spacing: 6) {
                                                                 Text("工资口径待定")
                                                                     .appFont(size: AppFont.headline, weight: 600)

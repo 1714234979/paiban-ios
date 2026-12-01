@@ -196,8 +196,8 @@ struct ContentView: View {
                 if let info = store.pendingUpdate {
                     // 1.2.7.002：跨渠道的版本（数字上不比装的新、但是另一条线的）要标明渠道，
         // 如「正式版 1.2.7 可安装（当前是内测版 1.2.7.001）」，让用户自己决定装不装。
-                    Text({
-                    let current = UpdateChecker.currentVersion
+                    let updateText: String = {
+                        let current = UpdateChecker.currentVersion
                             let isCrossChannel = !UpdateChecker.isNewer(latest: info.latestVersion, than: current)
                                 && !UpdateChecker.isSameVersion(info.latestVersion, current)
                             var text: String
@@ -225,7 +225,8 @@ struct ContentView: View {
                                 text += "\n\n点「更新」直接下载安装包，无需提取码。"
                             }
                             text
-                    }())
+                    }()
+                    Text(updateText)
                 }
             }
             if showSplash {

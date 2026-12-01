@@ -341,7 +341,7 @@ Task { @MainActor in
                         }
                     }
                 } else {
-                    ShiftReminder.disable()
+                    UNUserNotificationCenter.current().removeAllPendingNotificationRequests()
                 }
             }
         )
@@ -2023,7 +2023,8 @@ struct BindPhoneSheet: View {
                     }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-Task {
+                    Button("绑定") {
+                        Task {
                     message = nil
                             isError = false
                             saving = true
@@ -2039,7 +2040,8 @@ Task {
                                 isError = true
                             }
                 }
-                        .disabled(saving || !PhoneUtil.isValid(phone) || code.count != 6)
+                    }
+                    .disabled(saving || !PhoneUtil.isValid(phone) || code.count != 6)
                 }
             }
         }

@@ -409,7 +409,7 @@ private struct SharedMonthView: View {
     
     private func shiftMonth(_ delta: Int) {
         let base = DateUtil.firstDayOfMonth(year: yearMonth.year, month: yearMonth.month) ?? Date()
-        let next = DateUtil.addingMonths(base, delta)
+        let next = DateUtil.calendar.date(byAdding: .month, value: delta, to: base) ?? base
         yearMonth = DateUtil.yearMonth(of: next)
         Task { await load() }
     }

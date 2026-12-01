@@ -407,19 +407,19 @@ struct CalendarView: View {
         // payInputsVersion 订阅从 MonthPageView.body 挪到这里（Gemini 1.3.2.011）：
         // 工资输入到齐时底部统计（三薪 X 天 / 加班 X 天）要重算，这里订阅就够了；
         let _ = store.payInputsVersion
+        let ym = yearMonth(from: pageIndex)
+        var triple = "—"
+        var overtime = "—"
+        if let info = store.triplePayInfo(year: ym.year, month: ym.month) {
+            triple = formatDays(info.tripleDays)
+            overtime = formatDays(info.overtimeDays)
+        }
+        // 第 44 条（2026-11-26）：应出勤是排班算的出勤（基础轮班天数，
+        let baseWorkDays = PayCalc.countBaseWork(yearDays: displayedMonth?.days ?? [], year: ym.year, month: ym.month)
+        let statutoryBasicDays = PayCalc.basicDays(year: ym.year, month: ym.month)
         return Group {
             if let stats = displayedMonth?.stats {
-            // 第 44 条（2026-11-26）：应出勤是排班算的出勤（基础轮班天数，
-                        let ym = yearMonth(from: pageIndex)
-                    var triple = "—"
-                    var overtime = "—"
-                    if let info = store.triplePayInfo(year: ym.year, month: ym.month) {
-                        triple = formatDays(info.tripleDays)
-                        overtime = formatDays(info.overtimeDays)
-                    }
-                    let baseWorkDays = PayCalc.countBaseWork(yearDays: displayedMonth?.days ?? [], year: ym.year, month: ym.month)
-                    let statutoryBasicDays = PayCalc.basicDays(year: ym.year, month: ym.month)
-                    VStack(spacing: 8) {
+                VStack(spacing: 8) {
                         HStack(spacing: 0) {
                             statCell(value: "\(MoneyUtil.int(stats.actualShifts))班", label: "实际出勤")
                             Rectangle().fill(AppStyle.outline).frame(width: 1, height: 30)
@@ -981,8 +981,6 @@ struct MonthPageView: View {
     /// 「当月显示上下月」关了：上月/下月补的格子留空（占位不变，布局不抖），点不了。
     /// 1.3.2.007：格子用 Button + DayCellPressStyle（按下压暗至 0.75，0.08s；抬起 0.18s 恢复）——
     /// 以前只有 onTapGesture、没有任何按压反馈。Button 的按压态与 TabView 滑页共存（系统在
-    @ViewBuilder
-    
     private var prevYearMonth: (year: Int, month: Int) {
         month == 1 ? (year - 1, 12) : (year, month - 1)
     }

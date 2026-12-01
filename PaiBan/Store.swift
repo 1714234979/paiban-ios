@@ -594,7 +594,7 @@ final class AppStore {
             CacheStore.save(userId: id, cache: snapshot)
         }
         guard isLoggedIn else { return }
-                let snap: WidgetSnapshot = {
+                let snap: WidgetSnapshot = { @MainActor in
                 let now = Date()
                         let todayString = DateUtil.string(from: now)
                         let ym = DateUtil.yearMonth(of: now)
@@ -1882,7 +1882,7 @@ final class AppStore {
     }
 
     func moveMonth(by offset: Int) {
-        currentMonth = DateUtil.addingMonths(currentMonth, offset)
+        currentMonth = DateUtil.calendar.date(byAdding: .month, value: offset, to: currentMonth) ?? currentMonth
         applyCachedMonth()
         Task { await refreshMonth() }
     }
