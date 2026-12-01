@@ -208,7 +208,7 @@ enum UpdateChecker {
             // iOS 同款问题）；回包没带时才回落旧旗标。
             let result = evaluate(info: info, isBetaTester: info.isBetaTester ?? isBetaTester)
             if case .updateAvailable(let offered) = result,
-               (UserDefaults.standard.string(forKey: dismissedVersionKey) == version) {
+               (UserDefaults.standard.string(forKey: dismissedVersionKey) == offered.latestVersion) {
                 return .upToDate
             }
             return result

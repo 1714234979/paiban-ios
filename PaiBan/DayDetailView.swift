@@ -972,7 +972,7 @@ struct DayDetailView: View {
                     VStack(alignment: .leading, spacing: 6) {
                                 Text("保存前预览")
                                     .appFont(size: AppFont.bodySmall, weight: 700)
-                                Text("替班日 \(shownDay.date)：我 \(shownDay.shift) → 休息；\(partner)班替我上 \(partnerShift)（\(ShiftStyle.timeRange(for: partnerShift))）。")
+                                Text("替班日 \(shownDay.date)：我 \(shownDay.shift) → 休息；\(partner)班替我上 \(pShift)（\(ShiftStyle.timeRange(for: pShift))）。")
                                     .appFont(size: AppFont.bodySmall)
                                 if swapLater {
                                     Text("还班日：还没定。先这样保存，这条记成「待还班」；以后在当天详情里补填还班日，一直不还就转为请假（这天按请假算）。")

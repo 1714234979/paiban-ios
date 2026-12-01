@@ -148,7 +148,7 @@ enum PayCalc {
         let key = String(format: "%04d-%02d", year, month)
         let eff = effectiveFor(effective, key: key)
 
-        let baseSalary = eff.baseSalary ?? (user ?? g) ?? 2420
+        let baseSalary = eff.baseSalary ?? (userSettings?.baseSalary ?? global.baseSalary) ?? 2420
         let position = eff.position ?? userSettings?.position ?? "员工"
         // 奖金系数取值链：单月记录 > 生效表 > 用户设置 > 1（别写成 4 层 ?? 链，拆开写）。
         var bonusCoef = userSettings?.bonusCoef ?? 1

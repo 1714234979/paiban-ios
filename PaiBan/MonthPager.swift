@@ -197,7 +197,7 @@ struct MonthJumpSheet: View {
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 4), spacing: 12) {
                     ForEach(1...12, id: \.self) { m in
                         let selected = (year == currentIndex / 12 && m == currentIndex % 12 + 1)
-                        let enabled = (range.contains(index(year: year, month: month)))
+                        let enabled = (range.contains(index(year: year, month: m)))
                         Button {
                             onJump(index(year: year, month: m))
                             dismiss()

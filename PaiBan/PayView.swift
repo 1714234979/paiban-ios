@@ -321,6 +321,8 @@ private struct PayCompositionBar: View {
                                         .background(AppStyle.surface1)
                                         .cornerRadius(16)
                                         .padding(.horizontal, 16)
+                                let year = ym.year
+                                let month = ym.month
                                 if let pay = store.cachedPay(year: year, month: month) {
                                             VStack(spacing: 16) {
                                                 // 1.2.7.002：12h/6h 方式工资口径待定——金额不算，只显示班次统计。

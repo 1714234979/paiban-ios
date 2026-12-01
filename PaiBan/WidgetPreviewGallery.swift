@@ -41,59 +41,59 @@ struct WidgetPreviewGallery: View {
                 Color(.systemGroupedBackground).ignoresSafeArea()
                 switch kind {
                         case "week":
-                            WeekWidgetView(entry: entry, snapshot: snapshot)
+                            WeekWidgetView(entry: entry, snapshot: snap)
                                 .frame(width: 379, height: 184)
                                 .background(AppStyle.surface1)
                                 .cornerRadius(22)
                         case "pay":
-                            PayWidgetView(entry: entry, snapshot: snapshot)
+                            PayWidgetView(entry: entry, snapshot: snap)
                                 .frame(width: 379, height: 184)
                                 .background(AppStyle.surface1)
                                 .cornerRadius(22)
                         case "month":
-                            MonthWidgetView(entry: entry, snapshot: snapshot)
+                            MonthWidgetView(entry: entry, snapshot: snap)
                                 .frame(width: 379, height: 390)
                                 .background(AppStyle.surface1)
                                 .cornerRadius(22)
                         case "lock-circular":
-                            LockWidgetView(entry: entry, snapshot: snapshot, overrideFamily: .accessoryCircular)
+                            LockWidgetView(entry: entry, snapshot: snap, overrideFamily: .accessoryCircular)
                                 .environment(\.colorScheme, .dark)
                                 .frame(width: 76, height: 76)
                                 .background(Color.black)
                                 .clipShape(Circle())
                         case "lock-rectangular":
-                            LockWidgetView(entry: entry, snapshot: snapshot, overrideFamily: .accessoryRectangular)
+                            LockWidgetView(entry: entry, snapshot: snap, overrideFamily: .accessoryRectangular)
                                 .environment(\.colorScheme, .dark)
                                 .frame(width: 152, height: 68)
                                 .background(Color.black)
                                 .cornerRadius(16)
                         case "today-narrow":
-                            TodayWidgetView(entry: entry, snapshot: snapshot)
+                            TodayWidgetView(entry: entry, snapshot: snap)
                                 .frame(width: 155, height: 155)
                                 .background(AppStyle.surface1)
                                 .cornerRadius(22)
                         case "today-lite":
                             // 小号无工资版（1.3.3.005）：同小号今日排班，钱那行强制不显示。
-                            TodayWidgetView(entry: entry, snapshot: snapshot)
+                            TodayWidgetView(entry: entry, snapshot: snap)
                                 .frame(width: 184, height: 184)
                                 .background(AppStyle.surface1)
                                 .cornerRadius(22)
                         case "lock-countdown-circular":
                             // 锁屏倒计时圆形（1.3.3.005）：班次 + 倒计时，不显示钱。
-                            LockCountdownView(entry: entry, snapshot: snapshot, overrideFamily: .accessoryCircular)
+                            LockCountdownView(entry: entry, snapshot: snap, overrideFamily: .accessoryCircular)
                                 .environment(\.colorScheme, .dark)
                                 .frame(width: 76, height: 76)
                                 .background(Color.black)
                                 .clipShape(Circle())
                         case "lock-countdown-rectangular":
                             // 锁屏倒计时矩形（1.3.3.005）：班次 + 倒计时，不显示钱。
-                            LockCountdownView(entry: entry, snapshot: snapshot, overrideFamily: .accessoryRectangular)
+                            LockCountdownView(entry: entry, snapshot: snap, overrideFamily: .accessoryRectangular)
                                 .environment(\.colorScheme, .dark)
                                 .frame(width: 152, height: 68)
                                 .background(Color.black)
                                 .cornerRadius(16)
                         default:
-                            TodayWidgetView(entry: entry, snapshot: snapshot)
+                            TodayWidgetView(entry: entry, snapshot: snap)
                                 .frame(width: 184, height: 184)
                                 .background(AppStyle.surface1)
                                 .cornerRadius(22)

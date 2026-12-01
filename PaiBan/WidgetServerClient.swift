@@ -75,7 +75,6 @@ enum WidgetServerClient {
         let week = (range?.days ?? []).map(toDay)
         let monthDays = (month?.days ?? []).map(toDay)
         guard let today = monthDays.first(where: { $0.date == todayStr }) ?? week.first(where: { $0.date == todayStr }) else { return nil }
-        let ym = DateUtil.yearMonth(of: now)
         let cachedData = UserDefaults.standard.data(forKey: cachedSnapshotKey)
         let cached = cachedData.flatMap { try? JSONDecoder().decode(WidgetSnapshot.self, from: $0) }
         let team = profile?.displayTeam ?? cached?.team ?? ""

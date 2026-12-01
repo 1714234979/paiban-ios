@@ -113,7 +113,7 @@ enum DateUtil {
 
     /// 上个月（1.2.6 前工资页默认显示上个月；1.2.6 起冷启动回当天，工资页默认显示当月）。
     static func lastMonth(from date: Date = Date()) -> (year: Int, month: Int) {
-        let prev = (calendar.date(byAdding: .month, value: months, to: date) ?? date)
+        let prev = (calendar.date(byAdding: .month, value: -1, to: date) ?? date)
         return yearMonth(of: prev)
     }
 }
@@ -1730,7 +1730,57 @@ enum ChineseCalendar {
     static func info(for dateString: String) -> DayInfo {
         if let cached = cache[dateString] { return cached }
         let result: DayInfo = {
-            return DayInfo(lunarText: "", isRedText: false, mark: nil)
+            guard let date = DateUtil.date(from: dateString) else {
+                return DayInfo(lunarText: "", isRedText: false, mark: nil)
+            }
+            let comps = gregorian.dateComponents([.year, .month, .day], from: date)
+            let year = comps.year ?? 2026
+            let md = String(format: "%02d-%02d", comps.month ?? 1, comps.day ?? 1)
+            let lunar = chinese.dateComponents([.month, .day], from: date)
+            let lunarMonth = lunar.month ?? 1
+            let lunarDay = lunar.day ?? 1
+            let isLeap: Bool = {
+                guard let interval = chinese.dateInterval(of: .month, for: date) else { return false }
+                let dayBefore = interval.start.addingTimeInterval(-86400)
+                return chinese.component(.month, from: dayBefore) == lunarMonth
+            }()
+            let monthName = (isLeap ? "闰" : "") + lunarMonths[(lunarMonth - 1 + 12) % 12]
+            let lunarText: String
+            if lunarDay == 1 {
+                lunarText = monthName
+            } else {
+                lunarText = lunarDays[(lunarDay - 1 + 30) % 30]
+            }
+            if let term = solarTerms[year]?[md] {
+                return DayInfo(lunarText: term, isRedText: true, mark: mark(for: dateString, year: year))
+            }
+            if let fest = gregorianFestivals[md] {
+                return DayInfo(lunarText: fest, isRedText: true, mark: mark(for: dateString, year: year))
+            }
+            let lunarKey = "\(lunarMonth)-\(lunarDay)"
+            if let fest = lunarFestivals[lunarKey] {
+                return DayInfo(lunarText: fest, isRedText: true, mark: mark(for: dateString, year: year))
+            }
+            // 除夕：腊月最后一天（即春节前一天）。
+            let isEve: Bool = {
+                guard let tomorrow = gregorian.date(byAdding: .day, value: 1, to: date) else { return false }
+                let next = chinese.dateComponents([.month, .day], from: tomorrow)
+                return next.month == 1 && next.day == 1
+            }()
+            if isEve {
+                return DayInfo(lunarText: "除夕", isRedText: true, mark: mark(for: dateString, year: year))
+            }
+            // 假期首日显示假期名（如国庆只在 10-01 显示，10-02 起显示阴历）。
+            let holidayName: String? = {
+                for period in holidayPeriods[year] ?? [] where period.start == dateString {
+                    return period.name
+                }
+                return nil
+            }()
+            if let holidayName {
+                return DayInfo(lunarText: holidayName, isRedText: true, mark: mark(for: dateString, year: year))
+            }
+            return DayInfo(lunarText: lunarText, isRedText: false, mark: mark(for: dateString, year: year))
         }()
         cache[dateString] = result
         return result
