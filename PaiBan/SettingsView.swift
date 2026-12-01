@@ -1605,6 +1605,9 @@ struct ChangelogView: View {
             }
             if UpdateChecker.installedChannel == "beta" {
                 Section("内测版") {
+                    changelog(version: "1.3.5.004", items: [
+                        "主题切换改成圆形扩散动画，日历点日期更跟手了。",
+                    ])
                     changelog(version: "1.3.5.002", items: [
                         "每年 2 月 18 日提醒更新养老保险，8 月 18 日提醒更新公积金，9 月社保基数公布时提醒核对扣款。",
                     ])
