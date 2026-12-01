@@ -175,7 +175,7 @@ Task {
 
                 // 检查更新：右侧浅灰当前版号；有新版时前面多一个小红点。
                 // 正式/内测切换栏普通用户不再显示，收进底部的「开发者选项」。
-Task {
+Task { @MainActor in
                     isCheckingUpdate = true
                             defer { isCheckingUpdate = false }
                             await store.checkForUpdateManually()
@@ -364,6 +364,7 @@ Task {
             }
         )
     }
+}
 
 
 /// 姓氏首字头像（1.3.2.020，老爷 22:47 发头像制作截图定稿）：圆形、灰色渐变底
