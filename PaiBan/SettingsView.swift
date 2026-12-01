@@ -122,7 +122,8 @@ struct SettingsView: View {
                         ProgressView()
                             .controlSize(.small)
                     } else {
-Task {
+                        Button("更新") {
+                            Task {
                             isRefreshingHolidays = true
                                     defer { isRefreshingHolidays = false }
                                     let year = DateUtil.yearMonth(of: Date()).year
@@ -138,6 +139,7 @@ Task {
                                         try? await Task.sleep(nanoseconds: 2_500_000_000)
                                         if holidayRefreshNote == note { holidayRefreshNote = nil }
                                     }
+                        }
                         }
                         .font(.subheadline)
                     }
@@ -175,10 +177,12 @@ Task {
 
                 // 检查更新：右侧浅灰当前版号；有新版时前面多一个小红点。
                 // 正式/内测切换栏普通用户不再显示，收进底部的「开发者选项」。
-Task { @MainActor in
+                Button {
+                    Task { @MainActor in
                     isCheckingUpdate = true
                             defer { isCheckingUpdate = false }
                             await store.checkForUpdateManually()
+                }
                 } label: {
                     HStack(spacing: 12) {
                         settingsIcon("arrow.down.circle")
@@ -540,7 +544,8 @@ struct AccountSecurityView: View {
         }
         .alert("确认注销吗？", isPresented: $showCancelConfirm) {
             Button("取消", role: .cancel) { }
-Task {
+            Button("确认注销", role: .destructive) {
+                Task {
                 cancelError = nil
                         cancelling = true
                         defer { cancelling = false }
@@ -549,6 +554,7 @@ Task {
                         } catch {
                             cancelError = (error as? APIError)?.message ?? error.localizedDescription
                         }
+            }
             }
         } message: {
             Text("注销后立即退出登录。30 天后全部数据删除，且无法恢复。")
@@ -862,7 +868,8 @@ struct PaySettingsView: View {
                             .foregroundColor(.secondary)
                     }
                 }
-Task {
+                Button {
+                    Task {
                     saveMessage = nil
                             isSavingPay = true
                             defer { isSavingPay = false }
@@ -931,6 +938,7 @@ Task {
                             } catch {
                                 saveMessage = (error as? APIError)?.message ?? error.localizedDescription
                             }
+                }
                 } label: {
                     if isSavingPay {
                         ProgressView()

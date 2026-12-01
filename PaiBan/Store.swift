@@ -601,7 +601,7 @@ final class AppStore {
                         let history = user?.teamHistory ?? []
                         let inputs = todayPayInputs
                         // 某天的数据：优先全年天数/当月数据（带调班请假），没有就按班组 + 8 天一轮基础班次算。
-                        func dayFor(_ date: Date) -> WidgetSnapshot.Day {
+                        let dayFor: @MainActor (Date) -> WidgetSnapshot.Day = { date in
                             let ds = DateUtil.string(from: date)
                             let y = DateUtil.yearMonth(of: date).year
                             if let d = yearDaysCache[String(y)]?.first(where: { $0.date == ds }) {
