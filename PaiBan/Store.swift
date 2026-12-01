@@ -604,14 +604,14 @@ final class AppStore {
                         let dayFor: @MainActor (Date) -> WidgetSnapshot.Day = { date in
                             let ds = DateUtil.string(from: date)
                             let y = DateUtil.yearMonth(of: date).year
-                            if let d = yearDaysCache[String(y)]?.first(where: { $0.date == ds }) {
+                            if let d = self.yearDaysCache[String(y)]?.first(where: { $0.date == ds }) {
                                 return WidgetSnapshot.Day(date: ds, shift: d.shift, onLeave: d.onLeave == true, leaveType: d.leaveType, isToday: ds == todayString)
                             }
-                            if let d = month?.day(for: ds) {
+                            if let d = self.month?.day(for: ds) {
                                 return WidgetSnapshot.Day(date: ds, shift: d.shift, onLeave: d.onLeave == true, leaveType: d.leaveType, isToday: ds == todayString)
                             }
-                            let team = ScheduleCalculator.teamForDate(ds, history: history, fallbackTeam: myTeam)
-                            let base = ScheduleCalculator.baseShift(team: team, date: date, rotation: rotation)
+                            let team = ScheduleCalculator.teamForDate(ds, history: history, fallbackTeam: self.myTeam)
+                            let base = ScheduleCalculator.baseShift(team: team, date: date, rotation: self.rotation)
                             return WidgetSnapshot.Day(date: ds, shift: base, onLeave: false, leaveType: nil, isToday: ds == todayString)
                         }
                         let weekday = DateUtil.calendar.component(.weekday, from: now) - 1
