@@ -234,9 +234,6 @@ struct ContentView: View {
                     .transition(.opacity)
                     .zIndex(1)
             }
-            // 主题切换扩散动画（2026-12-02，03 圆形扩散换肤）：平时不画。
-            ThemeRevealOverlay()
-                .zIndex(2)
         }
     }
 

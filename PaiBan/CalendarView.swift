@@ -967,10 +967,13 @@ struct MonthPageView: View {
                 }
             }
         }
-        // 2026-11-28 慢滑卡顿修：整格 42 个 DayCell（每格十几个子视图）拼成一层
-        //（.drawingGroup），慢拖时合成器每帧只挪一层、不再逐个拼 400 多个子视图；
+        // 2026-12-02 切主题卡顿修：.drawingGroup 已删。整格 42 个 DayCell 拼成一层
+        // 栅格化后，换色板那一下要把整层重栅格化一遍（约 500 个子视图），就是切浅色/
+        // 深色卡那一下的根。它当初是 2026-11-28 为慢滑加的，但那会儿的慢滑是 0.28s
+        // 选中弹簧每帧逼整层重栅格化，弹簧已在 2026-12-02 删掉；现在拖动只是平移已
+        // 渲染好的层，合成器拼 500 个简单层没压力。删掉后换色板只按视图逐个改色，
+        // 不再整层重栅格化。
         .clipped()
-        .drawingGroup()
         // 1.3.2.004：有预加载的格子就不用拍快照（父视图算好直接给，不再出现时现算、
         // 再重画一遍）；只有窗口外的页才走原来的快照兜底。
         .task { if preloadedDays == nil { takeSnapshot() } }
@@ -1097,8 +1100,9 @@ struct DayCell: View {
                 .strokeBorder(isToday ? Color.green : (isSelected ? AppStyle.navyAdaptive : Color.clear), lineWidth: 1.5)
         )
         // 2026-12-02 日历滑动卡顿修：选中框的 0.28s 弹簧删掉（1.3.2.007 那版留下的）。
-        // 整格 42 个 DayCell 拼成了一层 .drawingGroup，弹簧每帧都要把整层重栅格化一次，
-        // 正好撞上 sheet 弹出那一下；选中改成直接贴上，不再逐帧重画。
+        // 当时整格 42 个 DayCell 拼成了一层 .drawingGroup，弹簧每帧都要把整层重栅格化一次，
+        // 正好撞上 sheet 弹出那一下；选中改成直接贴上，不再逐帧重画。.drawingGroup 本身
+        // 已在 1.3.5.006（切主题卡顿修）删掉。
         .onChange(of: isFlashing) { flashing in
             if flashing { startFlash() }
         }

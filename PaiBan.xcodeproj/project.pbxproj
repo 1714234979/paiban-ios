@@ -32,7 +32,6 @@
 		5B1A8BC1A981A4CF7458E4EF /* RegisterView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0A4500EE1059F2AED64096 /* RegisterView.swift */; };
 		4F8C8FC85C251146F93D6DD6 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1F64D1EF38CA194CABA82C4 /* SettingsView.swift */; };
 		4E40A5F3BEB30BD8BD06BC61 /* Store.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE48ED7CB11C49CDE38DBC43 /* Store.swift */; };
-		27A1E96C241A056672260BA0 /* ThemeReveal.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9D608A2EE7DC22401159A659 /* ThemeReveal.swift */; };
 		0832B97529F1958263FCFDA2 /* TeamChangeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = ED9CCFE310BC5F5DEE554FD1 /* TeamChangeView.swift */; };
 		4D230A7E5C5344F888F9D667 /* RotationSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 94D537F441744DC7B04AF3E7 /* RotationSettingsView.swift */; };
 		7E931F4329424BC6A2242095 /* CalendarDisplaySettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CB9462D345094F28B4290CBE /* CalendarDisplaySettingsView.swift */; };
@@ -84,7 +83,6 @@
 		BB0A4500EE1059F2AED64096 /* RegisterView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RegisterView.swift; sourceTree = "<group>"; };
 		D1F64D1EF38CA194CABA82C4 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		CE48ED7CB11C49CDE38DBC43 /* Store.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Store.swift; sourceTree = "<group>"; };
-		9D608A2EE7DC22401159A659 /* ThemeReveal.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThemeReveal.swift; sourceTree = "<group>"; };
 		ED9CCFE310BC5F5DEE554FD1 /* TeamChangeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TeamChangeView.swift; sourceTree = "<group>"; };
 		94D537F441744DC7B04AF3E7 /* RotationSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RotationSettingsView.swift; sourceTree = "<group>"; };
 		CB9462D345094F28B4290CBE /* CalendarDisplaySettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalendarDisplaySettingsView.swift; sourceTree = "<group>"; };
@@ -205,7 +203,6 @@
 				BB0A4500EE1059F2AED64096 /* RegisterView.swift */,
 				D1F64D1EF38CA194CABA82C4 /* SettingsView.swift */,
 				CE48ED7CB11C49CDE38DBC43 /* Store.swift */,
-				9D608A2EE7DC22401159A659 /* ThemeReveal.swift */,
 				ED9CCFE310BC5F5DEE554FD1 /* TeamChangeView.swift */,
 				94D537F441744DC7B04AF3E7 /* RotationSettingsView.swift */,
 				CB9462D345094F28B4290CBE /* CalendarDisplaySettingsView.swift */,
@@ -375,7 +372,6 @@ F181B69F0A58209D8BE07E36 /* WidgetPreviewGallery.swift */,
 				5B1A8BC1A981A4CF7458E4EF /* RegisterView.swift in Sources */,
 				4F8C8FC85C251146F93D6DD6 /* SettingsView.swift in Sources */,
 				4E40A5F3BEB30BD8BD06BC61 /* Store.swift in Sources */,
-				27A1E96C241A056672260BA0 /* ThemeReveal.swift in Sources */,
 				0832B97529F1958263FCFDA2 /* TeamChangeView.swift in Sources */,
 				4D230A7E5C5344F888F9D667 /* RotationSettingsView.swift in Sources */,
 				7E931F4329424BC6A2242095 /* CalendarDisplaySettingsView.swift in Sources */,

@@ -121,56 +121,9 @@ final class AppStore {
         didSet { appearance.saveLocal() }
     }
 
-    /// 主题切换扩散动画（2026-12-02，03 圆形扩散换肤）：旧屏截图 + 圆洞半径。
-    /// 动画播完就清掉（reveal 为 nil 时遮罩不画）。
-    var themeReveal: ThemeReveal?
-    var themeRevealRadius: CGFloat = 0
-
-    /// 设置页改外观：主题真变了才播扩散动画（跟随系统切到同色就不播）。
-    /// center 是点按处（窗口坐标）；截图在换色板之前截。动画进行中再点不重播，
-    /// 直接换色板（圆洞里透出的就是新主题，播完一次清掉）。
-    func setAppearance(_ mode: AppearanceMode, from center: CGPoint) {
-        guard themeReveal == nil else { appearance = mode; return }
-        guard let snap = ThemeRevealCapture.snapshot() else { appearance = mode; return }
-        let oldDark = appearance.isDark(systemDark: snap.systemDark)
-        let newDark = mode.isDark(systemDark: snap.systemDark)
-        guard oldDark != newDark else { appearance = mode; return }
-        // 2026-12-02 动画清单修（对照 Telegram 深色模式开源实现 wcandillon/can-it-be-done-in-react-native）：
-        // 减弱动态效果开了就直接切，不播 600ms 扩散；开始扩散时给一下中等震动。
-        if UIAccessibility.isReduceMotionEnabled {
-            appearance = mode
-            return
-        }
-        let origin = center == .zero
-            ? CGPoint(x: snap.size.width / 2, y: snap.size.height / 2)
-            : center
-        // 圆要盖住全屏：半径取点按处到最远那个角的距离。
-        let dx = max(origin.x, snap.size.width - origin.x)
-        let dy = max(origin.y, snap.size.height - origin.y)
-        let maxRadius = (dx * dx + dy * dy).squareRoot()
+    /// 设置页改外观：直接切（2026-12-02：圆形扩散动画已删，老爷 07:18 亲口定）。
+    func setAppearance(_ mode: AppearanceMode) {
         appearance = mode
-        themeRevealRadius = 0
-        let reveal = ThemeReveal(image: snap.image, center: origin, maxRadius: maxRadius)
-        themeReveal = reveal
-        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-        // 根因修（2026-12-02，1.3.5.004 灰屏/无圆）：半径动画不能跟换色板、遮罩挂载
-        // 挤在同一个同步批量里。换色板整 App 重组，遮罩又是这次新挂上去的，SwiftUI
-        // 批量处理时遮罩第一次渲染拿到的就是模型值 maxRadius（动画呈现值没机会从 0
-        // 插值），圆洞一上来就是满的，用户只看到直接翻过去、看不见圆。把它推到下一
-        // 个 runloop，让遮罩先以半径 0 渲染出一帧，再开始 600ms 扩散。
-        // 再等 250ms 让外观菜单收完——菜单是独立窗口、盖在遮罩上面，圆心正被它挡着，
-        // 不等它收完，圆从点按处扩开的那一段就看不见。
-        Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(250))
-            guard themeReveal?.id == reveal.id else { return }
-            withAnimation(.timingCurve(0.4, 0, 0.2, 1, duration: 0.6)) {
-                themeRevealRadius = maxRadius
-            }
-        }
-        Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(250 + 620))
-            if themeReveal?.id == reveal.id { themeReveal = nil }
-        }
     }
     /// 金额一键隐藏（1.3.2.013）：排班黑卡与工资页的金额全部脱敏为 ¥****；
     var hideAmounts: Bool = UserDefaults.standard.bool(forKey: "paiban-hide-amounts") {
