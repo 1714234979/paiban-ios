@@ -153,11 +153,22 @@ final class AppStore {
         let reveal = ThemeReveal(image: snap.image, center: origin, maxRadius: maxRadius)
         themeReveal = reveal
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-        withAnimation(.timingCurve(0.4, 0, 0.2, 1, duration: 0.6)) {
-            themeRevealRadius = maxRadius
+        // 根因修（2026-12-02，1.3.5.004 灰屏/无圆）：半径动画不能跟换色板、遮罩挂载
+        // 挤在同一个同步批量里。换色板整 App 重组，遮罩又是这次新挂上去的，SwiftUI
+        // 批量处理时遮罩第一次渲染拿到的就是模型值 maxRadius（动画呈现值没机会从 0
+        // 插值），圆洞一上来就是满的，用户只看到直接翻过去、看不见圆。把它推到下一
+        // 个 runloop，让遮罩先以半径 0 渲染出一帧，再开始 600ms 扩散。
+        // 再等 250ms 让外观菜单收完——菜单是独立窗口、盖在遮罩上面，圆心正被它挡着，
+        // 不等它收完，圆从点按处扩开的那一段就看不见。
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(250))
+            guard themeReveal?.id == reveal.id else { return }
+            withAnimation(.timingCurve(0.4, 0, 0.2, 1, duration: 0.6)) {
+                themeRevealRadius = maxRadius
+            }
         }
         Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(620))
+            try? await Task.sleep(for: .milliseconds(250 + 620))
             if themeReveal?.id == reveal.id { themeReveal = nil }
         }
     }
