@@ -790,7 +790,7 @@ struct PensionReminderView: View {
                 HStack {
                     Text("养老月扣")
                     Spacer()
-                    TextField("输入金额", text: $pensionText)
+                    TextField("养老月扣金额", text: $pensionText)
                         .keyboardType(.decimalPad)
                         .multilineTextAlignment(.trailing)
                         .frame(width: 140)
@@ -838,7 +838,7 @@ struct PensionReminderView: View {
             return
         }
         guard let pension = Double(trimmed), pension > 0 else {
-            errorText = "养老月扣要填一个大于 0 的数"
+            errorText = "养老月扣填错了：填工资条上扣的养老保险那笔"
             return
         }
         isBusy = true
@@ -888,7 +888,7 @@ struct HousingFundAnnualReminderView: View {
                 HStack {
                     Text("公积金")
                     Spacer()
-                    TextField("输入金额", text: $housingFundText)
+                    TextField("公积金月扣金额", text: $housingFundText)
                         .keyboardType(.decimalPad)
                         .multilineTextAlignment(.trailing)
                         .frame(width: 140)
