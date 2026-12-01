@@ -52,7 +52,25 @@ struct TeamChangeView: View {
             // 保存换班（1.3.2.013）：移出卡片，独立居中的深炭黑胶囊主按钮。
             Section {
                 Button {
-                    Task { await addEntry() }
+                    Task {
+                        errorText = nil
+                        doneMessage = nil
+                        isBusy = true
+                        defer { isBusy = false }
+                        do {
+                            history = try await store.api.addTeamHistory(
+                                team: newTeam,
+                                effectiveFrom: DateUtil.string(from: effectiveFrom)
+                            )
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            doneMessage = "已保存：从 \(DateUtil.string(from: effectiveFrom)) 起按 \(newTeam)班排班"
+                            await store.refreshMonth()
+                            await store.refreshPayInputs()
+                            await store.refreshPay()
+                        } catch {
+                            errorText = (error as? APIError)?.message ?? error.localizedDescription
+                        }
+                    }
                 } label: {
                     HStack {
                         Spacer()
@@ -92,12 +110,18 @@ struct TeamChangeView: View {
         .navigationTitle("更换班组")
         .navigationBarTitleDisplayMode(.inline)
         .task {
-            await loadHistory()
+            do {
+                history = try await store.refreshTeamHistory()
+                if let last = history.sorted(by: { $0.effectiveFrom < $1.effectiveFrom }).last {
+                    newTeam = last.team == "A" ? "B" : "A"
+                }
+            } catch {
+                errorText = (error as? APIError)?.message ?? error.localizedDescription
+            }
         }
     }
 
     /// 轮次预览（1.3.2.013）：复用日历里的微型彩色圆角小标签（紫早 / 绿日 / 红中 / 灰休），
-    /// 核对班次比纯文字直观；8 天一排横向可滑。
     private var cyclePreview: some View {
         let shifts = TeamInfo.cycles[newTeam] ?? []
         return ScrollView(.horizontal, showsIndicators: false) {
@@ -122,38 +146,8 @@ struct TeamChangeView: View {
         }
     }
 
-    private func loadHistory() async {
-        do {
-            history = try await store.refreshTeamHistory()
-            if let last = history.sorted(by: { $0.effectiveFrom < $1.effectiveFrom }).last {
-                newTeam = last.team == "A" ? "B" : "A"
-            }
-        } catch {
-            errorText = (error as? APIError)?.message ?? error.localizedDescription
-        }
-    }
-
-    private func addEntry() async {
-        errorText = nil
-        doneMessage = nil
-        isBusy = true
-        defer { isBusy = false }
-        do {
-            history = try await store.api.addTeamHistory(
-                team: newTeam,
-                effectiveFrom: DateUtil.string(from: effectiveFrom)
-            )
-            // 1.3.2.017：保存成功轻震一下确认（再加绿字提示，双重确认）。
-            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-            doneMessage = "已保存：从 \(DateUtil.string(from: effectiveFrom)) 起按 \(newTeam)班排班"
-            await store.refreshMonth()
-            await store.refreshPayInputs()
-            await store.refreshPay()
-        } catch {
-            errorText = (error as? APIError)?.message ?? error.localizedDescription
-        }
-    }
-
+    
+    
     private func deleteEntries(at offsets: IndexSet) async {
         let sorted = history.sorted { $0.effectiveFrom < $1.effectiveFrom }
         errorText = nil

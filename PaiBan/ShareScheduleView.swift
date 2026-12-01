@@ -3,8 +3,6 @@ import UIKit
 
 /// 共享班表（1.2.7.001，第 24 条，图四样式）：
 /// 只共享基础日历（倒班方式 + 班组 + 基准日 + 班组名），不共享调班/请假/加班/工资。
-/// 三步：① 分享给同事排班表 → ② 同事完成排班 → ③ 查看对应日期班次以协商调换班。
-/// 入口在排班页；收到同事的分享自动进「同事分享给我的」（这就是导入，不用再点）。
 struct ShareScheduleView: View {
     @Environment(AppStore.self) private var store: AppStore
 
@@ -53,7 +51,6 @@ struct ShareScheduleView: View {
                     .foregroundColor(.secondary)
             }
 
-            // 我分享的。
             Section("我分享的") {
                 if store.sharesSent.isEmpty {
                     Text("还没有分享出去的班表")
@@ -74,7 +71,15 @@ struct ShareScheduleView: View {
                             .foregroundColor(.secondary)
                         HStack(spacing: 16) {
                             Button("更新快照") { Task { try? await store.refreshShare(id: share.id) } }
-                            Button("生成链接") { Task { await makeLink(id: share.id) } }
+                            Button("生成链接") {
+                                Task {
+                                    do {
+                                        linkURL = try await store.api.createShareLink(id: share.id)
+                                    } catch {
+                                        errorText = (error as? APIError)?.message ?? error.localizedDescription
+                                    }
+                                }
+                            }
                             Button("撤销", role: .destructive) { Task { try? await store.deleteShare(id: share.id) } }
                         }
                         .font(.caption)
@@ -82,7 +87,6 @@ struct ShareScheduleView: View {
                 }
             }
 
-            // 同事分享给我的（导入）。
             Section("同事分享给我的") {
                 if store.sharesReceived.isEmpty {
                     Text("还没有同事分享班表给你")
@@ -117,7 +121,52 @@ struct ShareScheduleView: View {
                     .disableAutocorrection(true)
                     .fieldBackground()
                 Button {
-                    Task { await openImportLink() }
+                    Task {
+                    let text = importText.trimmingCharacters(in: .whitespacesAndNewlines)
+                            importMessage = nil
+                            if text.contains("/app/share/") {
+                                guard let range = text.range(of: "/app/share/") else {
+                                    importMessage = "链接不对，解不出来：粘贴整段分享链接"
+                                    return
+                                }
+                                var rest = String(text[range.upperBound...])
+                                if let slash = rest.firstIndex(of: "/") { rest = String(rest[..<slash]) }
+                                if let q = rest.firstIndex(of: "?") { rest = String(rest[..<q]) }
+                                let token = rest.trimmingCharacters(in: .whitespacesAndNewlines)
+                                if token.isEmpty {
+                                    importMessage = "链接不对，解不出来：粘贴整段分享链接"
+                                    return
+                                }
+                                do {
+                                    let now = DateUtil.yearMonth(of: Date())
+                                    let pub = try await store.api.fetchPublicShareMonth(token: token, year: now.year, month: now.month)
+                                    viewing = ViewingShare(
+                                        senderName: pub.share.fromName.isEmpty ? "同事" : pub.share.fromName,
+                                        modeName: modeName(for: pub.share),
+                                        source: .publicToken(token: token, share: pub.share))
+                                    importText = ""
+                                } catch {
+                                    importMessage = (error as? APIError)?.message ?? "链接打不开"
+                                }
+                            } else if text.hasPrefix("paiban-share://") {
+                                let now = DateUtil.yearMonth(of: Date())
+                                guard let item = SharedScheduleLink.decode(text),
+                                      let result = SharedScheduleLink.monthDays(for: item, year: now.year, month: now.month) else {
+                                    importMessage = "链接不对，解不出来：粘贴整段以 paiban-share:// 开头的链接"
+                                    return
+                                }
+                                // 月视图切月时按当时的年月重算（闭包里现算，不是一次算死）。
+                                viewing = ViewingShare(
+                                    senderName: item.ownerName.isEmpty ? "同事" : item.ownerName,
+                                    modeName: result.modeName,
+                                    source: .local(daysForMonth: { y, m in
+                                        SharedScheduleLink.monthDays(for: item, year: y, month: m)?.days ?? []
+                                    }))
+                                importText = ""
+                            } else {
+                                importMessage = "链接不对，解不出来：粘贴整段分享链接"
+                            }
+                    }
                 } label: {
                     Text("打开")
                         .frame(maxWidth: .infinity)
@@ -177,7 +226,6 @@ struct ShareScheduleView: View {
         }
     }
 
-    /// 分享记录的倒班方式名（modeId 是可选的，先解包）。
     private func modeName(for share: ScheduleShare) -> String {
         guard let modeId = share.modeId else { return "—" }
         if modeId == "manual" { return "手动排班" }
@@ -230,63 +278,10 @@ struct ShareScheduleView: View {
         }
     }
 
-    private func makeLink(id: String) async {
-        do {
-            linkURL = try await store.api.createShareLink(id: id)
-        } catch {
-            errorText = (error as? APIError)?.message ?? error.localizedDescription
-        }
-    }
-
+    
     /// 打开分享链接（和安卓同款逻辑）：公开链接 /app/share/<token> 走服务端取分享；
     /// 旧版 paiban-share:// 链接本地解出来直接算月视图。
-    private func openImportLink() async {
-        let text = importText.trimmingCharacters(in: .whitespacesAndNewlines)
-        importMessage = nil
-        if text.contains("/app/share/") {
-            guard let range = text.range(of: "/app/share/") else {
-                importMessage = "链接不对，解不出来：粘贴整段分享链接"
-                return
-            }
-            var rest = String(text[range.upperBound...])
-            if let slash = rest.firstIndex(of: "/") { rest = String(rest[..<slash]) }
-            if let q = rest.firstIndex(of: "?") { rest = String(rest[..<q]) }
-            let token = rest.trimmingCharacters(in: .whitespacesAndNewlines)
-            if token.isEmpty {
-                importMessage = "链接不对，解不出来：粘贴整段分享链接"
-                return
-            }
-            do {
-                let now = DateUtil.yearMonth(of: Date())
-                let pub = try await store.api.fetchPublicShareMonth(token: token, year: now.year, month: now.month)
-                viewing = ViewingShare(
-                    senderName: pub.share.fromName.isEmpty ? "同事" : pub.share.fromName,
-                    modeName: modeName(for: pub.share),
-                    source: .publicToken(token: token, share: pub.share))
-                importText = ""
-            } catch {
-                importMessage = (error as? APIError)?.message ?? "链接打不开"
-            }
-        } else if text.hasPrefix("paiban-share://") {
-            let now = DateUtil.yearMonth(of: Date())
-            guard let item = SharedScheduleLink.decode(text),
-                  let result = SharedScheduleLink.monthDays(for: item, year: now.year, month: now.month) else {
-                importMessage = "链接不对，解不出来：粘贴整段以 paiban-share:// 开头的链接"
-                return
-            }
-            // 月视图切月时按当时的年月重算（闭包里现算，不是一次算死）。
-            viewing = ViewingShare(
-                senderName: item.ownerName.isEmpty ? "同事" : item.ownerName,
-                modeName: result.modeName,
-                source: .local(daysForMonth: { y, m in
-                    SharedScheduleLink.monthDays(for: item, year: y, month: m)?.days ?? []
-                }))
-            importText = ""
-        } else {
-            importMessage = "链接不对，解不出来：粘贴整段分享链接"
-        }
     }
-}
 
 /// 打开分享链接后要看的班表：三种来源（站内分享 / 公开链接 token / 旧版本地链接）。
 private struct ViewingShare: Identifiable {
@@ -318,8 +313,6 @@ private struct ShareLinkItem: Identifiable {
     let url: String
 }
 
-/// 同事分享的班表（只读月视图）：只看基础轮次，对照日期看班次；
-/// 想调班回自己日历上改（调班只改自己的日历，不改对方的）。
 private struct SharedMonthView: View {
     var viewing: ViewingShare
     @Environment(AppStore.self) private var store: AppStore
@@ -393,30 +386,27 @@ private struct SharedMonthView: View {
                     Text(w).font(.caption).foregroundColor(.secondary)
                 }
                 ForEach(days) { day in
-                    monthDayCell(day)
+                    VStack(spacing: 2) {
+                                Text("\(day.day)")
+                                    .font(.system(size: 15))
+                                    .foregroundColor(day.shift == "休息" ? .secondary : .primary)
+                                Text(TeamInfo.shortName(day.shift))
+                                    .font(.caption2)
+                                    .foregroundColor(.white)
+                                    .frame(width: 26, height: 18)
+                                    .background(ShiftStyle.color(for: day.shift))
+                                    .clipShape(Capsule())
+                            }
+                            .frame(maxWidth: .infinity, minHeight: 48)
+                            .background(Color(.systemGray6))
+                            .clipShape(RoundedRectangle(cornerRadius: 6))
                 }
             }
             .padding(.horizontal)
         }
     }
 
-    private func monthDayCell(_ day: ShareMonthDay) -> some View {
-        VStack(spacing: 2) {
-            Text("\(day.day)")
-                .font(.system(size: 15))
-                .foregroundColor(day.shift == "休息" ? .secondary : .primary)
-            Text(TeamInfo.shortName(day.shift))
-                .font(.caption2)
-                .foregroundColor(.white)
-                .frame(width: 26, height: 18)
-                .background(ShiftStyle.color(for: day.shift))
-                .clipShape(Capsule())
-        }
-        .frame(maxWidth: .infinity, minHeight: 48)
-        .background(Color(.systemGray6))
-        .clipShape(RoundedRectangle(cornerRadius: 6))
-    }
-
+    
     private func shiftMonth(_ delta: Int) {
         let base = DateUtil.firstDayOfMonth(year: yearMonth.year, month: yearMonth.month) ?? Date()
         let next = DateUtil.addingMonths(base, delta)

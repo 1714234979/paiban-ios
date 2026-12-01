@@ -4,9 +4,7 @@ import SwiftUI
 /// 两种方式都能进——账号密码登录 / 手机号验证码登录；没有一键登录（阿里云一键登录
 /// 免费次数只有 100 次，不够用，1.2.6 不做、不留入口）。
 /// 输入框是下划线样式（只有底部细线，不要方框直角），登录按钮是全圆角胶囊；
-/// 两种方式用输入框上方的双 Tab（分段选择器）切换，版面不跳动。
 /// 验证码登录：输手机号 → 点获取验证码（60 秒倒计时）→ 输 6 位码 → 登录；新手机号会自动建账号（用户名是
-/// 「手机+后 4 位」），昵称在设置页改。错误中文原样展示。
 /// 1.3.2.017：主按钮下方加协议勾选行（默认未勾选），未勾选点登录拦住并提示；
 /// 品牌副标题「8天一轮倒班」已删；登录页验证码提示已删（砍提示规矩）。
 struct LoginView: View {
@@ -23,7 +21,6 @@ struct LoginView: View {
     @State private var password = ""
     @State private var showPassword = false
     @FocusState private var focusedField: LoginField?
-    /// 输入框聚焦态（统一规范 v2：聚焦变暗 + 阴影，不用亮色描边）。
     private enum LoginField { case username, password, phone, smsCode }
     // 短信登录
     @State private var phone = ""
@@ -86,7 +83,6 @@ struct LoginView: View {
     }
 
     /// 登录方式双 Tab（1.3.2.017）：输入框上方分段选择器，替代底部两个大圆按钮；
-    /// 切方式时版面不跳动、错误提示清掉。
     private var modePicker: some View {
         Picker("登录方式", selection: $loginMode) {
             Text(LoginMode.password.rawValue).tag(LoginMode.password)
@@ -204,7 +200,27 @@ struct LoginView: View {
     /// 全圆角胶囊登录按钮（1.2.6）。未填内容时置灰禁用（1.3.2.017，和注册页统一）。
     private var loginButton: some View {
         Button {
-            Task { await doLogin() }
+Task {
+            errorText = nil
+                    // 1.3.2.017：未勾选协议先拦住并提示（别静默失败）。
+                    guard agreedToTerms else {
+                        errorText = "请先阅读并同意《用户使用协议》和《隐私协议》"
+                        return
+                    }
+                    isBusy = true
+                    defer { isBusy = false }
+                    do {
+                        if loginMode == .password {
+                            try await store.login(username: username.trimmingCharacters(in: .whitespaces),
+                                                  password: password)
+                        } else {
+                            try await store.loginWithSms(phone: phone.trimmingCharacters(in: .whitespaces),
+                                                         code: smsCode.trimmingCharacters(in: .whitespaces))
+                        }
+                    } catch {
+                        errorText = (error as? APIError)?.message ?? error.localizedDescription
+                    }
+        }
         } label: {
             Group {
                 if isBusy {
@@ -250,28 +266,7 @@ struct LoginView: View {
         Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
     }
 
-    private func doLogin() async {
-        errorText = nil
-        // 1.3.2.017：未勾选协议先拦住并提示（别静默失败）。
-        guard agreedToTerms else {
-            errorText = "请先阅读并同意《用户使用协议》和《隐私协议》"
-            return
-        }
-        isBusy = true
-        defer { isBusy = false }
-        do {
-            if loginMode == .password {
-                try await store.login(username: username.trimmingCharacters(in: .whitespaces),
-                                      password: password)
-            } else {
-                try await store.loginWithSms(phone: phone.trimmingCharacters(in: .whitespaces),
-                                             code: smsCode.trimmingCharacters(in: .whitespaces))
-            }
-        } catch {
-            errorText = (error as? APIError)?.message ?? error.localizedDescription
-        }
-    }
-
+    
     /// 发验证码：成功后开始 60 秒倒计时（每秒 -1）；失败把服务端中文错误显示出来。
     private func sendSmsCode() async {
         errorText = nil
@@ -291,7 +286,6 @@ struct LoginView: View {
         }
     }
 
-    /// 大陆手机号校验（共用 PhoneUtil）。
     private func isValidPhone(_ s: String) -> Bool { PhoneUtil.isValid(s) }
 }
 
@@ -306,7 +300,6 @@ struct ForgotPasswordView: View {
     @Environment(AppStore.self) private var store: AppStore
     @Environment(\.dismiss) private var dismiss
 
-    /// 重置成功后回登录页：把手机号带回去填进账号框。
     var onDone: (String) -> Void = { _ in }
 
     @State private var phone = ""
@@ -396,7 +389,28 @@ struct ForgotPasswordView: View {
                     .multilineTextAlignment(.center)
             }
             Button {
-                Task { await doReset() }
+Task {
+                errorText = nil
+                        guard confirmPassword == newPassword else {
+                            errorText = "两次输入的新密码不一致"
+                            return
+                        }
+                        guard PasswordUtil.isValid(newPassword) else {
+                            errorText = PasswordUtil.ruleHint
+                            return
+                        }
+                        isBusy = true
+                        defer { isBusy = false }
+                        do {
+                            try await store.api.resetPassword(
+                                phone: phone.trimmingCharacters(in: .whitespaces),
+                                code: smsCode.trimmingCharacters(in: .whitespaces),
+                                newPassword: newPassword)
+                            resetDone = true
+                        } catch {
+                            errorText = (error as? APIError)?.message ?? error.localizedDescription
+                        }
+            }
             } label: {
                 Group {
                     if isBusy {
@@ -467,26 +481,4 @@ struct ForgotPasswordView: View {
         }
     }
 
-    private func doReset() async {
-        errorText = nil
-        guard confirmPassword == newPassword else {
-            errorText = "两次输入的新密码不一致"
-            return
-        }
-        guard PasswordUtil.isValid(newPassword) else {
-            errorText = PasswordUtil.ruleHint
-            return
-        }
-        isBusy = true
-        defer { isBusy = false }
-        do {
-            try await store.api.resetPassword(
-                phone: phone.trimmingCharacters(in: .whitespaces),
-                code: smsCode.trimmingCharacters(in: .whitespaces),
-                newPassword: newPassword)
-            resetDone = true
-        } catch {
-            errorText = (error as? APIError)?.message ?? error.localizedDescription
-        }
     }
-}

@@ -3,10 +3,7 @@ import UIKit // 1.3.2.005：保存成功轻震动用 UIImpactFeedbackGenerator�
 
 /// 某天的详情（点日历弹出的 sheet）：班次、时间、双班、请假、节假日、调班，
 /// 以及调班 / 请假 / 取消的操作。连班禁令在界面上写明，服务端拒绝时原样显示中文错误。
-///
 /// 调班（1.2.9.001 第 31 条：空间那套，配对互换）：选一个班替我上这天
-/// （我这天休息，对方那天变成组合班），再挑一天还班（还班日也可以先空着，以后再定）；
-/// 保存前预览两边（替班日我和对方、还班日我和对方）；删一边两边一起删。
 /// 只写我自己的记录，不动对方账号（老爷 2026-11-26 08:59 定）。位置不变，
 /// 仍在当天详情这个二级菜单里。
 /// 只读门禁（老爷 2026-11-24 04:49/04:50 定）：切到别的班看日历是纯只读，
@@ -23,10 +20,8 @@ struct DayDetailView: View {
         store.month?.day(for: day.date) ?? day
     }
 
-    /// 能不能改：正在看的班组 = 设置页设定的班组。看别的班时整个详情都是只读。
     private var canEdit: Bool { store.canEditCurrentCalendar }
 
-    // MARK: 四班数据（调班/请假流程用）
 
     /// 当月窗口的四班日程（上月末 + 当月 + 次月初，一次取够）：
     /// 候选卡片要对方当天与前后天，还班日列表要当月每一天。
@@ -44,39 +39,11 @@ struct DayDetailView: View {
         return dict
     }
 
-    private func teamDay(_ team: String, _ date: String) -> DaySchedule? {
-        teamsLookup["\(team)|\(date)"]
-    }
-
-    /// 我某天的日程：优先当月已加载的数据（带我自己的调班/请假），
-    /// 没有就用四班同取里的我班数据（老爷的全局 B 班就是这个；同事看全局班组近似）。
-    private func myDayOn(_ date: String) -> DaySchedule? {
-        if let d = store.month?.day(for: date) { return d }
-        return teamDay(store.myTeam, date)
-    }
-
     /// 我前一天 / 后一天的日程（连班禁令用）。
-    private func myPrevDay(_ date: String) -> DaySchedule? {
-        guard let d = DateUtil.date(from: date) else { return nil }
-        return myDayOn(DateUtil.string(from: DateUtil.addingDays(d, -1)))
-    }
-
-    private func myNextDay(_ date: String) -> DaySchedule? {
-        guard let d = DateUtil.date(from: date) else { return nil }
-        return myDayOn(DateUtil.string(from: DateUtil.addingDays(d, 1)))
-    }
-
-    /// 某班组前一天 / 后一天的日程（请假顶岗候选的邻日禁令用）。
-    private func prevDayOf(team: String, date: String) -> DaySchedule? {
-        guard let d = DateUtil.date(from: date) else { return nil }
-        return teamDay(team, DateUtil.string(from: DateUtil.addingDays(d, -1)))
-    }
-
-    private func nextDayOf(team: String, date: String) -> DaySchedule? {
-        guard let d = DateUtil.date(from: date) else { return nil }
-        return teamDay(team, DateUtil.string(from: DateUtil.addingDays(d, 1)))
-    }
-
+    
+    
+    
+    
     /// 当月窗口的起止（上月末、次月初各多取一天，供邻日校验）。
     private var teamsWindow: (start: String, days: Int) {
         let comps = DateUtil.yearMonth(of: DateUtil.date(from: shownDay.date) ?? Date())
@@ -86,28 +53,14 @@ struct DayDetailView: View {
         return (start, dim + 2)
     }
 
-    private func loadTeamsRange() async {
-        guard !teamsLoading else { return }
-        teamsLoading = true
-        defer { teamsLoading = false }
-        let w = teamsWindow
-        if let r = try? await store.fetchTeamsRange(start: w.start, days: w.days) {
-            teamsRange = r
-        }
-    }
-
     // MARK: 调班流程状态（1.2.9.001 第 31 条：空间那套，配对互换）
 
     @State private var showSwapFlow = false
-    /// 替我上这天班的班组（A/C/D，我自己的班除外）。
     @State private var swapPartner: String?
-    /// 对方替我上完这天后、对方那天最终上的班（我这天的班 + 对方自己那天的班并成的组合班）。
     @State private var swapPartnerShift: String?
     @State private var swapPayback: String?
-    /// 还班日那天我最终上的班（我自己那天的班 + 我替对方上的班并成的组合班），选还班日时算出来。
     @State private var swapPaybackShift: String?
     @State private var swapLater = false
-    /// 备注（可选）。
     @State private var swapNote = ""
     @State private var swapSaving = false
 
@@ -118,12 +71,10 @@ struct DayDetailView: View {
     @State private var showConvertLeave = false
     @State private var showDeleteSwap = false
 
-    // MARK: 请假流程状态
 
     @State private var showLeaveForm = false
     /// 请假方式：单日 / 多日（1.3.2.018：请一段假收进请假卡内，不再是独立入口）。
     @State private var leaveMode = "单日"
-    /// 旧记录里的「年假」读出来时归一到「年休假」（与 leaveTypes 合并去重配套）。
     @State private var leaveType = "年休假"
     @State private var leaveNote = ""
     @State private var rangeStart = Date()
@@ -155,7 +106,6 @@ struct DayDetailView: View {
     @State private var showBanRules = false
 
     /// sheet 高度自适应内容（1.1.4）：原来 sheet 默认近乎全屏，内容只有上半截、
-    /// 下面留大片空白。没开表单时用 .medium（半屏刚好装下标题+详情+提示+按钮），
     /// 点开调班/请假/记加班任一表单时切到 .large；表单关了再缩回 .medium。
     @State private var sheetDetent: PresentationDetent = .medium
     private var formOpen: Bool {
@@ -220,12 +170,10 @@ struct DayDetailView: View {
                 sheetDetent = open ? .large : .medium
             }
             // 打开当天详情就取一次四班派生日程：「其他班次」卡片按调班后的显示，
-            // 不用等点开调班/请假才读（loadTeamsRange 自带去重，重复调只跑一次）。
             .task { await loadTeamsRange() }
         }
     }
 
-    // MARK: 内容
 
     /// Sheet 背景（1.3.2.018）：浅灰 #F4F6F9，与主页面画布统一；内部模块用纯白圆角卡片。
     private var sheetBackground: Color {
@@ -234,10 +182,8 @@ struct DayDetailView: View {
     }
 
     /// 紧凑头部卡（1.3.2.018：原来 titleCard + detailRows 两张卡合并）：
-    /// 左侧「日期 + 班组 · 班次 时间」，右侧「预估工资 + 金额」；有调班时追加一行小字
     /// 「原班次：xx」。去掉重复：班次名不再写三遍，预估不再写两遍（值里不带「预估」前缀）。
     /// 节假日 / 请假 / 加班只在存在时各占一行；调班的对方班组与还班日细节在下面的
-    /// swapStatusCard 里，不在这里重复。
     private var headerCard: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .top, spacing: 14) {
@@ -280,7 +226,6 @@ struct DayDetailView: View {
         .cornerRadius(AppStyle.cardRadius)
     }
 
-    /// 左侧第二行：班组 · 班次 时间。休息只写「休息」，不重复写时间。
     private var teamShiftLine: String {
         let team = shownDay.team ?? store.myTeam
         if shownDay.isRest { return "\(team)班 · 休息" }
@@ -319,9 +264,7 @@ struct DayDetailView: View {
         .appFont(size: AppFont.bodySmall)
     }
 
-    /// 其他班次：选中这天，其他三个班组按 8 天一轮基础排班算出的班次（横向一排小 chip）。
     /// 只按基础轮换算，不含调班/请假——App 里没有其他用户的调班记录。
-    /// 正在看的班组不列在这里，它的班次已在上面头部卡里显示。
     /// 1.3.2.018：色块降饱和——浅底深字（班次色只做浅底 tint + 深色字，不再用整块饱和色）。
     /// 1.3.2.019：休息改回浅青——主日历 DayCell 的「休」是浅青（ShiftStyle teal 0.14 底 +
     /// 深青字），全站休的既定颜色；.018 改成的浅灰跟主日历不统一，这次改回浅青。
@@ -331,7 +274,19 @@ struct DayDetailView: View {
                 .appFont(size: AppFont.caption)
                 .foregroundColor(.secondary)
             ForEach(otherTeams, id: \.team) { item in
-                otherTeamChip(team: item.team, shift: item.shift)
+                HStack(spacing: 4) {
+                            Text("\(item.team)班")
+                                .bold()
+                            Text(item.shift == "休息" ? "休" : item.shift)
+                        }
+                        .appFont(size: AppFont.bodySmall)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                        .foregroundColor(ShiftStyle.color(for: item.shift))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 8)
+                        .background(ShiftStyle.background(for: item.shift))
+                        .cornerRadius(8)
             }
         }
         .padding(.horizontal, AppStyle.cardPadding)
@@ -340,9 +295,6 @@ struct DayDetailView: View {
         .cornerRadius(AppStyle.cardRadius)
     }
 
-    /// 其他三个班组在选中这天的班次。优先用四班派生日程（teamsRange：我的调班记录
-    /// 里 partner==对方的那条会改对方那天的班）；没读到就退回基础轮换。
-    /// 排除正在看的班组（shownDay.team 是正在看的日历班组；它的班次已在「实际班次」里）。
     private var otherTeams: [(team: String, shift: String)] {
         let shownTeam = shownDay.team ?? store.myTeam
         let date = DateUtil.date(from: shownDay.date) ?? Date()
@@ -356,26 +308,8 @@ struct DayDetailView: View {
 
     /// 一个班组的 chip：班组名 + 班次。1.3.2.018：降饱和——浅底深字：
     /// 上班用班次色的浅底 tint + 班次色深字，不再整块饱和色白字；
-    /// 休息也走 ShiftStyle（浅青底 + 深青字，跟主日历的「休」一致）。
-    private func otherTeamChip(team: String, shift: String) -> some View {
-        HStack(spacing: 4) {
-            Text("\(team)班")
-                .bold()
-            Text(shift == "休息" ? "休" : shift)
-        }
-        .appFont(size: AppFont.bodySmall)
-        .lineLimit(1)
-        .minimumScaleFactor(0.85)
-        .foregroundColor(ShiftStyle.color(for: shift))
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 8)
-        .background(ShiftStyle.background(for: shift))
-        .cornerRadius(8)
-    }
-
+    
     /// 连班禁令提示：1.1.4 重排——原来是 .caption 小灰字 + 淡黄底（yellow 0.10），
-    /// 字挤、对比度低，看着像水印。现在字号提到 .subheadline、行距 4、深棕字 +
-    /// 暖黄底（对比度够），padding 12、圆角 12，和详情卡同一尺寸语言。
     /// 当前方式的禁令组（1.2.7.002：12h 方式用 12 小时那套，绝不能复用 8 小时那两条）。
     private var banSet: String { store.rotation.mode?.banSet ?? "8h" }
 
@@ -402,9 +336,7 @@ struct DayDetailView: View {
         }
     }
 
-    /// 只读提示：看别的班的日历时显示，改数据的入口全部不出现。
     /// 1.3.2.016（Gemini 升级版规格的 Toast 改成本地化做法）：看别班时调班/请假
-    /// 入口根本不出现，没有能挂 Toast 的编辑入口；这条只读提示就是引导本身，
     /// 这里直接给一个「切回自己班」按钮——点一下回自己班、关掉本页，再点当天就能改。
     private var readOnlyNote: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -433,7 +365,6 @@ struct DayDetailView: View {
     }
 
     /// 手动排班：点一天直接设当天班次（日/中/早/休），不用走调班。
-    /// 设完立刻保存，日历与工资跟着变。
     @State private var manualShiftSaving = false
     private var manualShiftPicker: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -479,10 +410,8 @@ struct DayDetailView: View {
 
     // MARK: 自己改排班（点某天直接改这天的班，走单日覆盖接口）
 
-    /// 改排班的可选班次：6 个（想恢复原班次用已有的「删除这次调班」）。
     private var editShiftOptions: [String] { ["日班", "中班", "早班", "早中班", "日中班", "休息"] }
 
-    /// 这天有没有对方班组的调班记录：partner 不为空，或是还班日/替班日
     /// （paybackDate/coverDate）。有就不能直接改排班，先取消调班再改。
     /// 普通单边覆盖（partner 为空）可以直接覆盖重改。
     private var hasPartnerSwap: Bool {
@@ -490,27 +419,12 @@ struct DayDetailView: View {
         return shownDay.paybackDate != nil || shownDay.coverDate != nil
     }
 
-    /// 点「改排班」：请假那天、已有对方班组调班记录那天先拦住（只提示，不开表单）；
     /// 其余直接开表单，默认选中当天现在的班次。
-    private func openEditShiftForm() {
-        resetFlowStates()
-        if shownDay.onLeave == true {
-            errorText = "这天请假了，先取消请假再改"
-            return
-        }
-        if hasPartnerSwap {
-            errorText = "这天已有调班（对方班组），先取消调班再改"
-            return
-        }
-        editShiftSelection = editShiftOptions.contains(shownDay.shift) ? shownDay.shift : "日班"
-        showEditShiftForm = true
-    }
-
+    
     /// 改排班表单：6 个班次选项（默认当天现在的班次）+ 确认修改。
     /// 守规矩：选的和现在一样不让改（按钮直接置灰）；等服务端回话再报成功，失败显示服务端原话；
     /// 成功后刷新当月日历和工资页，详情里头部卡的班次跟着变成改后的班。
     /// 1.3.2.018：撤销提示只在当天已有改班/调班记录时才显示（没调过班的日子根本没有
-    /// 「删除这次调班」入口，提示是幽灵文案）；确认修改用通栏主按钮。
     private var editShiftForm: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("改排班")
@@ -519,10 +433,50 @@ struct DayDetailView: View {
                 .appFont(size: AppFont.bodySmall)
                 .foregroundColor(.secondary)
             ForEach(editShiftOptions, id: \.self) { shift in
-                editShiftOptionRow(shift)
+                Button {
+                            editShiftSelection = shift
+                            errorText = nil
+                        } label: {
+                            HStack {
+                                Text(shift)
+                                    .appFont(size: AppFont.bodySmall, weight: 700)
+                                    .foregroundColor(.primary)
+                                if shift != "休息" {
+                                    Text(ShiftStyle.timeRange(for: shift))
+                                        .appFont(size: AppFont.bodySmall)
+                                        .foregroundColor(.secondary)
+                                }
+                                Spacer()
+                                if editShiftSelection == shift {
+                                    Image(systemName: "checkmark.circle.fill")
+                                        .foregroundColor(.accentColor)
+                                }
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(12)
+                            .background(editShiftSelection == shift ? Color.accentColor.opacity(0.12) : AppStyle.surface2)
+                            .cornerRadius(10)
+                        }
+                        .buttonStyle(.plain)
             }
             submitButton("确认修改", loading: editShiftSaving, disabled: editShiftSelection == shownDay.shift) {
-                Task { await submitEditShift() }
+                Task {
+                    if editShiftSelection == shownDay.shift {
+                        errorText = "跟现在这天的班一样，不用改"
+                        return
+                    }
+                    errorText = nil
+                    doneMessage = nil
+                    editShiftSaving = true
+                    defer { editShiftSaving = false }
+                    do {
+                        try await store.submitDayShift(date: shownDay.date, shift: editShiftSelection)
+                        doneMessage = "这天已改成 \(editShiftSelection)"
+                        showEditShiftForm = false
+                    } catch {
+                        errorText = (error as? APIError)?.message ?? error.localizedDescription
+                    }
+                }
             }
         }
         .padding(AppStyle.cardPadding)
@@ -530,57 +484,10 @@ struct DayDetailView: View {
         .cornerRadius(AppStyle.cardRadius)
     }
 
-    private func editShiftOptionRow(_ shift: String) -> some View {
-        Button {
-            editShiftSelection = shift
-            errorText = nil
-        } label: {
-            HStack {
-                Text(shift)
-                    .appFont(size: AppFont.bodySmall, weight: 700)
-                    .foregroundColor(.primary)
-                // 休息没有时段：timeRange("休息") 本来就是 "休息"，不重复显示。
-                if shift != "休息" {
-                    Text(ShiftStyle.timeRange(for: shift))
-                        .appFont(size: AppFont.bodySmall)
-                        .foregroundColor(.secondary)
-                }
-                Spacer()
-                if editShiftSelection == shift {
-                    Image(systemName: "checkmark.circle.fill")
-                        .foregroundColor(.accentColor)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(12)
-            .background(editShiftSelection == shift ? Color.accentColor.opacity(0.12) : AppStyle.surface2)
-            .cornerRadius(10)
-        }
-        .buttonStyle(.plain)
-    }
-
-    private func submitEditShift() async {
-        if editShiftSelection == shownDay.shift {
-            errorText = "跟现在这天的班一样，不用改"
-            return
-        }
-        errorText = nil
-        doneMessage = nil
-        editShiftSaving = true
-        defer { editShiftSaving = false }
-        do {
-            try await store.submitDayShift(date: shownDay.date, shift: editShiftSelection)
-            doneMessage = "这天已改成 \(editShiftSelection)"
-            showEditShiftForm = false
-        } catch {
-            errorText = (error as? APIError)?.message ?? error.localizedDescription
-        }
-    }
-
-    // MARK: 操作入口
+    
+    
 
     /// 当前激活的操作（1.3.2.018）：哪个表单开着，操作栏就高亮哪个按钮，唯一高亮；
-    /// 没开表单时都不高亮。原来调班常驻深色、高亮卡死不动的 bug 就在这里。
     private var activeAction: String? {
         if showSwapFlow { return "调班" }
         if showLeaveForm { return "请假" }
@@ -591,14 +498,9 @@ struct DayDetailView: View {
 
     /// 旧记录里的「年假」归一到「年休假」（leaveTypes 已合并去重，picker 里不再有「年假」，
     /// 直接用旧值会让分段选择器没有选中项）。
-    private func normalizedLeaveType(_ stored: String?) -> String {
-        guard let stored, !stored.isEmpty else { return "年休假" }
-        return stored == "年假" ? "年休假" : stored
-    }
-
+    
     /// 四个核心操作单行 4 列分段条（1.3.2.018：请一段假已收进请假卡内做单日/多日切换，
     /// 外层只剩调班 / 请假 / 记加班 / 改排班），一次只开一个表单；当前激活的唯一高亮；
-    /// 已有调班/请假时，取消类操作单独放一行红色文字按钮。
     /// 连班禁令收进右上角小「? 规则」按钮，点开弹窗看，不再占一整张黄卡。
     private var actionButtons: some View {
         VStack(spacing: 12) {
@@ -633,7 +535,10 @@ struct DayDetailView: View {
                     }
                 }
                 actionButton("请假", prominent: activeAction == "请假") {
-                    leaveType = normalizedLeaveType(shownDay.leaveType)
+                    leaveType = {
+                        guard let stored = shownDay.leaveType, !stored.isEmpty else { return "年休假" }
+                        return stored == "年假" ? "年休假" : stored
+                    }()
                     leaveNote = shownDay.leaveNote ?? ""
                     leaveCoverPartner = nil
                     leaveMode = "单日"
@@ -651,12 +556,20 @@ struct DayDetailView: View {
                     resetFlowStates()
                     showOvertimeForm.toggle()
                 }
-                // 自己改排班：和调班/请假并列。手动排班时不出现——那套已有上面的
                 // 「设当天班次」，走的是本机逐日设定；再叠一个服务端覆盖会打架
-                // （改完 picker 再设会被覆盖记录盖住，看着像没改）。
                 if !store.rotation.isManual {
                     actionButton("改排班", prominent: activeAction == "改排班") {
-                        openEditShiftForm()
+                        resetFlowStates()
+                        if shownDay.onLeave == true {
+                            errorText = "这天请假了，先取消请假再改"
+                            return
+                        }
+                        if hasPartnerSwap {
+                            errorText = "这天已有调班（对方班组），先取消调班再改"
+                            return
+                        }
+                        editShiftSelection = editShiftOptions.contains(shownDay.shift) ? shownDay.shift : "日班"
+                        showEditShiftForm = true
                     }
                 }
             }
@@ -666,9 +579,6 @@ struct DayDetailView: View {
                 HStack(spacing: 20) {
                     if shownDay.overridden == true && shownDay.onLeave != true {
                         Button("删除这次调班") { showDeleteSwap = true }
-                            .foregroundColor(.red)
-                    } else if shownDay.overridden == true && shownDay.onLeave != true {
-                        Button("取消调班") { Task { await cancelSwap() } }
                             .foregroundColor(.red)
                     }
                     if shownDay.onLeave == true {
@@ -692,7 +602,6 @@ struct DayDetailView: View {
                 swapStatusCard
             }
             // 1.3.2.022：已调班再点调班的提示，放 sheet 内容最下面（状态卡之后）。
-            // 单独显示，不动上面共享 errorText 的位置，其他提示不受影响。
             if let swapAlreadyHint {
                 Text(swapAlreadyHint)
                     .appFont(size: AppFont.bodySmall)
@@ -706,7 +615,6 @@ struct DayDetailView: View {
         }
     }
 
-    /// 四个操作按钮共用：等宽等高（48 高、圆角 12、撑满各自一格）。
     /// 1.3.2.018：同一个 Button、底色随 prominent 条件变（激活藏青底白字、其余浅灰底深字），
     /// 不再是主/次两种不同视图，这样高亮切换时颜色能平滑过渡、不会跳变。
     private func actionButton(_ title: String, prominent: Bool = false, action: @escaping () -> Void) -> some View {
@@ -723,7 +631,6 @@ struct DayDetailView: View {
     }
 
     /// 提交按钮（1.3.2.018）：通栏主按钮——撑满卡片内边距、46pt 高、圆角 12、藏青底白字；
-    /// loading 时显示白色转圈，disabled 时底色变灰、不可点。
     private func submitButton(_ title: String, loading: Bool = false, disabled: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Group {
@@ -757,16 +664,8 @@ struct DayDetailView: View {
     }
 
     /// 还班日那天我上的班（从当月数据查；查不到就不显示）。
-    private func paybackShiftText(_ paybackDate: String) -> String {
-        if let shift = store.month?.day(for: paybackDate)?.shift {
-            return "（那天我上 \(shift)）"
-        }
-        return ""
-    }
-
+    
     /// 已有调班的状态卡（1.2.9.001 第 31 条：配对互换）：
-    /// 替班日我休息、对方班替我上对方最终的班；还班日我上组合班、对方休息。
-    /// 只改我自己的数据，不动对方账号。旧记录（没有 partner 的，如 11-17/11-28）照老样子显示。
     private var swapStatusCard: some View {
         VStack(alignment: .leading, spacing: 8) {
             if let cover = shownDay.coverDate {
@@ -784,7 +683,12 @@ struct DayDetailView: View {
                         .appFont(size: AppFont.bodySmall)
                 }
                 if let payback = shownDay.paybackDate {
-                    Text("还班日：\(payback)\(paybackShiftText(payback))。")
+                    Text("还班日：\(payback)\({
+                        if let shift = store.month?.day(for: payback)?.shift {
+                            return "（那天我上 \(shift)）"
+                        }
+                        return ""
+                    }())。")
                         .appFont(size: AppFont.bodySmall)
                         .foregroundColor(.secondary)
                 } else {
@@ -807,7 +711,20 @@ struct DayDetailView: View {
                                 .appFont(size: AppFont.caption)
                                 .foregroundColor(.secondary)
                             HStack(spacing: 12) {
-                                Button("确认转请假") { Task { await convertToLeave() } }
+                                Button("确认转请假") {
+                                Task {
+                                    errorText = nil
+                                    swapAlreadyHint = nil
+                                    doneMessage = nil
+                                    do {
+                                        try await store.convertSwapToLeave(date: shownDay.date, type: leaveType, note: leaveNote.isEmpty ? nil : leaveNote)
+                                        doneMessage = "已转为请假（对方的顶岗保留）"
+                                        showConvertLeave = false
+                                    } catch {
+                                        errorText = (error as? APIError)?.message ?? error.localizedDescription
+                                    }
+                                }
+                            }
                                     .buttonStyle(.borderedProminent)
                                 Button("取消") { showConvertLeave = false }
                                     .buttonStyle(.bordered)
@@ -831,7 +748,20 @@ struct DayDetailView: View {
                 .appFont(size: AppFont.caption)
                 .foregroundColor(.secondary)
             Spacer()
-            Button("确认删除") { Task { await cancelSwap() } }
+            Button("确认删除") {
+                Task {
+            errorText = nil
+                    swapAlreadyHint = nil
+                    doneMessage = nil
+                    do {
+                        try await store.cancelSwap(date: shownDay.date)
+                        doneMessage = "调班已取消，两边一起恢复原排班"
+                        showDeleteSwap = false
+                    } catch {
+                        errorText = (error as? APIError)?.message ?? error.localizedDescription
+                    }
+                }
+            }
                 .foregroundColor(.red)
             Button("取消") { showDeleteSwap = false }
         }
@@ -855,51 +785,10 @@ struct DayDetailView: View {
         .cornerRadius(10)
     }
 
-    // MARK: 顶岗评估（空间 evalCover 的 App 版）
 
     /// 12h 禁令（1.2.7.002，与服务端 validateDayShift12h 逐条对齐）：
     /// 一天只能上一个班；白班↔夜班不能相邻；不能连上两个夜班；
-    /// 夜班后 48 小时内不能上班；连上天数不能超该方式上限。返回 nil = 通过。
-    private func validate12h(newShift: String, dateStr: String) -> String? {
-        if newShift == "休息" { return nil }
-        let parts = ShiftStyle.parts(of: newShift)
-        if parts.count != 1 { return "12 小时班一天只能上一个班，不能拼双班" }
-        let s = parts[0]
-        guard s == "白班" || s == "夜班" else { return nil }
-        guard let date = DateUtil.date(from: dateStr) else { return nil }
-        func shiftOn(_ offset: Int) -> String? {
-            myDayOn(DateUtil.string(from: DateUtil.addingDays(date, offset)))?.shift
-        }
-        func has(_ sh: String?, _ name: String) -> Bool {
-            guard let sh else { return false }
-            return ShiftStyle.parts(of: sh).contains(name)
-        }
-        let prev = shiftOn(-1), prev2 = shiftOn(-2), next = shiftOn(1), next2 = shiftOn(2)
-        if s == "夜班" && has(prev, "白班") { return "白班接夜班不行（08:00 上到次日 08:00，24 小时连轴）" }
-        if s == "白班" && has(next, "夜班") { return "白班接夜班不行（08:00 上到次日 08:00，24 小时连轴）" }
-        if s == "夜班" && (has(prev, "夜班") || has(next, "夜班")) { return "不能连上两个夜班" }
-        if has(prev, "夜班") || has(prev2, "夜班") { return "夜班后要休 48 小时才能再上" }
-        if s == "夜班" && (has(next, "白班") || has(next, "夜班") || has(next2, "白班") || has(next2, "夜班")) { return "夜班后要休 48 小时才能再上" }
-        if let max = maxConsecutive12h {
-            var run = 1
-            var d = 1
-            while d < 40 {
-                let sh = shiftOn(-d)
-                if sh == nil || sh == "休息" { break }
-                run += 1; d += 1
-            }
-            d = 1
-            while d < 40 {
-                let sh = shiftOn(d)
-                if sh == nil || sh == "休息" { break }
-                run += 1; d += 1
-            }
-            if run > max { return "连上不能超过 \(max) 天" }
-        }
-        return nil
-    }
-
-    /// 某人替我上 addedShift：他那天变成什么、行不行、不行是为什么。
+    
     /// ownDay：他那天；prevDay/nextDay：他前后天（邻日禁令用，取不到就当没有，服务端还会再验）。
     private func evalCover(ownDay: DaySchedule?, prevDay: DaySchedule?, nextDay: DaySchedule?, addedShift: String) -> CoverEval {
         guard let ownDay else {
@@ -923,40 +812,69 @@ struct DayDetailView: View {
         }
         // 12h：一天只能上一个班（已有班就不能再加）；再按 12h 禁令验邻日。
         if banSet == "12h" {
-            if ownShift != "休息" {
+            guard ownShift == "休息" else {
                 return CoverEval(eligible: false, reason: "12 小时班一天只能上一个班", ownShift: ownShift, result: nil)
             }
-            if let reason = validate12h(newShift: addedShift, dateStr: ownDay.date) {
+            let reason12h: String? = {
+            if addedShift == "休息" { return nil }
+                    let parts = ShiftStyle.parts(of: addedShift)
+                    if parts.count != 1 { return "12 小时班一天只能上一个班，不能拼双班" }
+                    let s = parts[0]
+                    guard s == "白班" || s == "夜班" else { return nil }
+                    guard let date = DateUtil.date(from: ownDay.date) else { return nil }
+                    func shiftOn(_ offset: Int) -> String? {
+                        myDayOn(DateUtil.string(from: DateUtil.addingDays(date, offset)))?.shift
+                    }
+                    func has(_ sh: String?, _ name: String) -> Bool {
+                        guard let sh else { return false }
+                        return ShiftStyle.parts(of: sh).contains(name)
+                    }
+                    let prev = shiftOn(-1), prev2 = shiftOn(-2), next = shiftOn(1), next2 = shiftOn(2)
+                    if s == "夜班" && has(prev, "白班") { return "白班接夜班不行（08:00 上到次日 08:00，24 小时连轴）" }
+                    if s == "白班" && has(next, "夜班") { return "白班接夜班不行（08:00 上到次日 08:00，24 小时连轴）" }
+                    if s == "夜班" && (has(prev, "夜班") || has(next, "夜班")) { return "不能连上两个夜班" }
+                    if has(prev, "夜班") || has(prev2, "夜班") { return "夜班后要休 48 小时才能再上" }
+                    if s == "夜班" && (has(next, "白班") || has(next, "夜班") || has(next2, "白班") || has(next2, "夜班")) { return "夜班后要休 48 小时才能再上" }
+                    if let max = maxConsecutive12h {
+                        var run = 1
+                        var d = 1
+                        while d < 40 {
+                            let sh = shiftOn(-d)
+                            if sh == nil || sh == "休息" { break }
+                            run += 1; d += 1
+                        }
+                        d = 1
+                        while d < 40 {
+                            let sh = shiftOn(d)
+                            if sh == nil || sh == "休息" { break }
+                            run += 1; d += 1
+                        }
+                        if run > max { return "连上不能超过 \(max) 天" }
+                    }
+                    return nil
+            }()
+            if let reason = reason12h {
                 return CoverEval(eligible: false, reason: reason, ownShift: ownShift, result: nil)
             }
             return CoverEval(eligible: true, reason: nil, ownShift: ownShift, result: ShiftStyle.combined(union))
         }
-        // 6h：只查一天不能上两个相同的班（前面已查过重复），不查邻日禁令。
         if banSet == "6h" {
             return CoverEval(eligible: true, reason: nil, ownShift: ownShift, result: ShiftStyle.combined(union))
         }
-        // 8h（原有逻辑）。
         if union.contains("早班") && union.contains("日班") {
             return CoverEval(eligible: false, reason: "早班和日班不能一起上：0 点直接上到 16 点，不允许", ownShift: ownShift, result: nil)
         }
-        if addedComps.contains("中班") {
-            if let next = nextDay, ShiftStyle.parts(of: next.shift).contains("早班") {
-                return CoverEval(eligible: false, reason: "次日是早班：中班 24:00 下班直接接次日早班，不允许", ownShift: ownShift, result: nil)
-            }
+        if addedComps.contains("中班"), let next = nextDay, ShiftStyle.parts(of: next.shift).contains("早班") {
+            return CoverEval(eligible: false, reason: "次日是早班：中班 24:00 下班直接接次日早班，不允许", ownShift: ownShift, result: nil)
         }
-        if addedComps.contains("早班") {
-            if let prev = prevDay, ShiftStyle.parts(of: prev.shift).contains("中班") {
-                return CoverEval(eligible: false, reason: "前一天是中班：24:00 下班直接接这天早班，不允许", ownShift: ownShift, result: nil)
-            }
+        if addedComps.contains("早班"), let prev = prevDay, ShiftStyle.parts(of: prev.shift).contains("中班") {
+            return CoverEval(eligible: false, reason: "前一天是中班：24:00 下班直接接这天早班，不允许", ownShift: ownShift, result: nil)
         }
         return CoverEval(eligible: true, reason: nil, ownShift: ownShift, result: ShiftStyle.combined(union))
     }
 
-    // MARK: 调班流程（空间那套）
 
     /// 还班日候选（1.2.9.001 第 31 条）：还班日那天我上的班 = 我自己那天的班 + 要还的那个班
-    /// （addedShift：新调班是要还的班 = 这天我上的班；补填待还班是那次调班里我被替掉的班）。
-    /// 要还的班是定的，每天最多一个结果，不用再选加哪个班；result 就是还班日那天我最终上的班。
     private func paybackCandidates(addedShift: String) -> [(date: String, weekday: String, myShift: String, result: String?, reason: String?)] {
         let comps = DateUtil.yearMonth(of: DateUtil.date(from: shownDay.date) ?? Date())
         let dim = DateUtil.daysInMonth(year: comps.year, month: comps.month)
@@ -974,8 +892,8 @@ struct DayDetailView: View {
                 out.append((dateStr, DateUtil.weekdayCN(of: dateObj), myDay.shift, nil, "我这天已有调班记录"))
                 continue
             }
-            let prev = myPrevDay(dateStr)
-            let next = myNextDay(dateStr)
+            let prev = DateUtil.date(from: dateStr).flatMap { myDayOn(DateUtil.string(from: DateUtil.addingDays($0, -1))) }
+            let next = DateUtil.date(from: dateStr).flatMap { myDayOn(DateUtil.string(from: DateUtil.addingDays($0, 1))) }
             let ev = evalCover(ownDay: myDay, prevDay: prev, nextDay: next, addedShift: addedShift)
             out.append((dateStr, DateUtil.weekdayCN(of: dateObj), myDay.shift, ev.result, ev.eligible ? nil : (ev.reason ?? "这天加不了班（禁令）")))
         }
@@ -1051,8 +969,26 @@ struct DayDetailView: View {
                         }
                     }
                     .frame(maxHeight: 320)
-                    // 预览两边：保存前先看清楚替班日与还班日各变成什么。
-                    swapPreview(partner: partner, partnerShift: pShift)
+                    VStack(alignment: .leading, spacing: 6) {
+                                Text("保存前预览")
+                                    .appFont(size: AppFont.bodySmall, weight: 700)
+                                Text("替班日 \(shownDay.date)：我 \(shownDay.shift) → 休息；\(partner)班替我上 \(partnerShift)（\(ShiftStyle.timeRange(for: partnerShift))）。")
+                                    .appFont(size: AppFont.bodySmall)
+                                if swapLater {
+                                    Text("还班日：还没定。先这样保存，这条记成「待还班」；以后在当天详情里补填还班日，一直不还就转为请假（这天按请假算）。")
+                                        .appFont(size: AppFont.bodySmall)
+                                } else if let payback = swapPayback, let pbShift = swapPaybackShift {
+                                    Text("还班日 \(payback)：我 \(myDayOn(payback)?.shift ?? "") → \(pbShift)（\(ShiftStyle.timeRange(for: pbShift))）；\(partner)班那天休息。")
+                                        .appFont(size: AppFont.bodySmall)
+                                } else {
+                                    Text("还班日：还没选。选一天当还班日，或者点「还班日先不填」。")
+                                        .appFont(size: AppFont.bodySmall)
+                                        .foregroundColor(.secondary)
+                                }
+                            }
+                            .padding(12)
+                            .background(Color.accentColor.opacity(0.08))
+                            .cornerRadius(10)
                     TextField("备注（可选）", text: $swapNote)
                         .textFieldStyle(.plain)
                         .fieldBackground()
@@ -1141,33 +1077,7 @@ struct DayDetailView: View {
         .disabled(r.result == nil)
     }
 
-    /// 保存前预览（两边都预览：替班日我和对方、还班日我和对方）。
-    private func swapPreview(partner: String, partnerShift: String) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("保存前预览")
-                .appFont(size: AppFont.bodySmall, weight: 700)
-            Text("替班日 \(shownDay.date)：我 \(shownDay.shift) → 休息；\(partner)班替我上 \(partnerShift)（\(ShiftStyle.timeRange(for: partnerShift))）。")
-                .appFont(size: AppFont.bodySmall)
-            if swapLater {
-                Text("还班日：还没定。先这样保存，这条记成「待还班」；以后在当天详情里补填还班日，一直不还就转为请假（这天按请假算）。")
-                    .appFont(size: AppFont.bodySmall)
-            } else if let payback = swapPayback, let pbShift = swapPaybackShift {
-                Text("还班日 \(payback)：我 \(myDayOn(payback)?.shift ?? "") → \(pbShift)（\(ShiftStyle.timeRange(for: pbShift))）；\(partner)班那天休息。")
-                    .appFont(size: AppFont.bodySmall)
-            } else {
-                Text("还班日：还没选。选一天当还班日，或者点「还班日先不填」。")
-                    .appFont(size: AppFont.bodySmall)
-                    .foregroundColor(.secondary)
-            }
-        }
-        .padding(12)
-        .background(Color.accentColor.opacity(0.08))
-        .cornerRadius(10)
-    }
-
-    /// 待还班那次调班里、我被替掉的班（还班日要还的就是这个班）：
-    /// 对方那天最终上的班 partnerShift，去掉对方自己那天的班。
-    /// 对方自己那天的班取派生日的 baseShift（对方没有自己的调班记录时就是他的班；
+    
     /// 对方要是有自己的记录，这里的数可能不准，服务端提交时还会再验、报错会原样显示）。
     private var coveredShift: String? {
         guard let partner = shownDay.partner, let pShift = shownDay.partnerShift else { return nil }
@@ -1177,7 +1087,6 @@ struct DayDetailView: View {
     }
 
     /// 补填还班日（1.2.9.001 第 31 条）：只选一天。
-    /// 那天我上的班是定的——我自己那天的班 + 那次调班里我被替掉的班，并成组合班，不用再选。
     private var fillPaybackFlow: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("补填还班日")
@@ -1213,7 +1122,20 @@ struct DayDetailView: View {
                     .foregroundColor(.secondary)
             }
             submitButton("确认补填", disabled: fillPayback == nil || fillPaybackShift == nil) {
-                Task { await submitFillPayback() }
+                Task {
+                    guard let payback = fillPayback, let myShift = fillPaybackShift else { return }
+                    errorText = nil
+                    doneMessage = nil
+                    do {
+                        try await store.fillSwapPayback(coverDate: shownDay.date, paybackDate: payback, myShift: myShift)
+                        doneMessage = "还班日已补填：\(payback)"
+                        showFillPayback = false
+                        fillPayback = nil
+                        fillPaybackShift = nil
+                    } catch {
+                        errorText = (error as? APIError)?.message ?? error.localizedDescription
+                    }
+                }
             }
         }
         .padding(AppStyle.cardPadding)
@@ -1222,10 +1144,8 @@ struct DayDetailView: View {
         .task { await loadTeamsRange() }
     }
 
-    // MARK: 请假
 
     /// 请假（1.3.2.018：请一段假收进这里做「单日 / 多日」切换，不再是独立入口；
-    /// 多日分支标题「连续请假」，副标题「自动跳过休息日，单次最多 62 天」）。
     private var leaveForm: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("请假")
@@ -1330,7 +1250,27 @@ struct DayDetailView: View {
                         }
                     }
                     submitButton("确认请假") {
-                        Task { await submitLeaveWithCover() }
+                        Task {
+                            errorText = nil
+                            doneMessage = nil
+                            await store.submitLeave(date: shownDay.date, type: leaveType,
+                                                    note: leaveNote.isEmpty ? nil : leaveNote)
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            if let partner = leaveCoverPartner,
+                               let result = leaveCoverCandidates.first(where: { $0.team == partner })?.ev.result {
+                                do {
+                                    try await store.submitLeaveCover(date: shownDay.date, partner: partner, partnerShift: result,
+                                                                     note: leaveNote.isEmpty ? nil : leaveNote)
+                                    doneMessage = "请假已保存，已安排 \(partner) 班顶岗"
+                                } catch {
+                                    errorText = "请假已保存，但顶岗没安排上：" + ((error as? APIError)?.message ?? error.localizedDescription)
+                                }
+                            } else {
+                                doneMessage = "请假已保存"
+                            }
+                            showLeaveForm = false
+                            leaveCoverPartner = nil
+                        }
                     }
                 }
             }
@@ -1340,14 +1280,12 @@ struct DayDetailView: View {
         .cornerRadius(AppStyle.cardRadius)
     }
 
-    /// 请假顶岗的候选：除我班外的三个班，各自替我上我这天的班行不行。
     /// 哪个班能替我上这天（调班第 1 步与请假顶岗共用）：对方那天是派生出来的
-    /// （teamsRange：我的调班记录已算进去），加上我这天的班（addedShift）后变成什么、行不行。
     private func coverCandidates(addedShift: String) -> [(team: String, ev: CoverEval)] {
         TeamInfo.allTeams.filter { $0 != store.myTeam }.map { team in
             let own = teamDay(team, shownDay.date)
-            let prev = prevDayOf(team: team, date: shownDay.date)
-            let next = nextDayOf(team: team, date: shownDay.date)
+            let prev = DateUtil.date(from: shownDay.date).flatMap { teamDay(team, DateUtil.string(from: DateUtil.addingDays($0, -1))) }
+            let next = DateUtil.date(from: shownDay.date).flatMap { teamDay(team, DateUtil.string(from: DateUtil.addingDays($0, 1))) }
             return (team, evalCover(ownDay: own, prevDay: prev, nextDay: next, addedShift: addedShift))
         }
     }
@@ -1363,7 +1301,6 @@ struct DayDetailView: View {
 
     // MARK: 加班
 
-    /// "HH:MM" 转成今天那个时间的 Date（只取时分，供 DatePicker 用）。
     private func timeDate(_ hhmm: String) -> Date? {
         let p = hhmm.split(separator: ":").compactMap { Int($0) }
         guard p.count == 2 else { return nil }
@@ -1415,7 +1352,6 @@ struct DayDetailView: View {
         return OvertimeCalc.text(minutes: OvertimeCalc.minutes(start: start, end: end))
     }
 
-    // MARK: 提交
 
     private func submitSwap() async {
         guard let partner = swapPartner, let pShift = swapPartnerShift else { return }
@@ -1444,47 +1380,9 @@ struct DayDetailView: View {
         }
     }
 
-    private func submitFillPayback() async {
-        guard let payback = fillPayback, let myShift = fillPaybackShift else { return }
-        errorText = nil
-        doneMessage = nil
-        do {
-            try await store.fillSwapPayback(coverDate: shownDay.date, paybackDate: payback, myShift: myShift)
-            doneMessage = "还班日已补填：\(payback)"
-            showFillPayback = false
-            fillPayback = nil
-            fillPaybackShift = nil
-        } catch {
-            errorText = (error as? APIError)?.message ?? error.localizedDescription
-        }
-    }
-
-    private func convertToLeave() async {
-        errorText = nil
-        swapAlreadyHint = nil
-        doneMessage = nil
-        do {
-            try await store.convertSwapToLeave(date: shownDay.date, type: leaveType, note: leaveNote.isEmpty ? nil : leaveNote)
-            doneMessage = "已转为请假（对方的顶岗保留）"
-            showConvertLeave = false
-        } catch {
-            errorText = (error as? APIError)?.message ?? error.localizedDescription
-        }
-    }
-
-    private func cancelSwap() async {
-        errorText = nil
-        swapAlreadyHint = nil
-        doneMessage = nil
-        do {
-            try await store.cancelSwap(date: shownDay.date)
-            doneMessage = "调班已取消，两边一起恢复原排班"
-            showDeleteSwap = false
-        } catch {
-            errorText = (error as? APIError)?.message ?? error.localizedDescription
-        }
-    }
-
+    
+    
+    
     private func submitLeave() async {
         errorText = nil
         doneMessage = nil
@@ -1496,30 +1394,7 @@ struct DayDetailView: View {
         showLeaveForm = false
     }
 
-    private func submitLeaveWithCover() async {
-        errorText = nil
-        doneMessage = nil
-        await store.submitLeave(date: shownDay.date, type: leaveType,
-                                note: leaveNote.isEmpty ? nil : leaveNote)
-        // 1.3.2.005（方案 §6 车间噪音环境）：请假本身保存成功，轻震一下确认
-        //（顶岗安排是后一步，安排不上也不影响请假已保存这个确认）。
-        UIImpactFeedbackGenerator(style: .light).impactOccurred()
-        if let partner = leaveCoverPartner,
-           let result = leaveCoverCandidates.first(where: { $0.team == partner })?.ev.result {
-            do {
-                try await store.submitLeaveCover(date: shownDay.date, partner: partner, partnerShift: result,
-                                                 note: leaveNote.isEmpty ? nil : leaveNote)
-                doneMessage = "请假已保存，已安排 \(partner) 班顶岗"
-            } catch {
-                errorText = "请假已保存，但顶岗没安排上：" + ((error as? APIError)?.message ?? error.localizedDescription)
-            }
-        } else {
-            doneMessage = "请假已保存"
-        }
-        showLeaveForm = false
-        leaveCoverPartner = nil
-    }
-
+    
     private func submitLeaveCover() async {
         guard let partner = leaveCoverPartner,
               let result = leaveCoverCandidates.first(where: { $0.team == partner })?.ev.result else { return }
@@ -1580,5 +1455,26 @@ struct DayDetailView: View {
         doneMessage = nil
         await store.deleteOvertime(date: shownDay.date)
         doneMessage = "加班已删除"
+    }
+
+    private func teamDay(_ team: String, _ date: String) -> DaySchedule? {
+        teamsLookup["\(team)|\(date)"]
+    }
+
+    /// 我某天的日程：优先当月已加载的数据（带我自己的调班/请假），
+    /// 没有就用四班同取里的我班数据（老爷的全局 B 班就是这个；同事看全局班组近似）。
+    private func myDayOn(_ date: String) -> DaySchedule? {
+        if let d = store.month?.day(for: date) { return d }
+        return teamDay(store.myTeam, date)
+    }
+
+    private func loadTeamsRange() async {
+        guard !teamsLoading else { return }
+        teamsLoading = true
+        defer { teamsLoading = false }
+        let w = teamsWindow
+        if let r = try? await store.fetchTeamsRange(start: w.start, days: w.days) {
+            teamsRange = r
+        }
     }
 }

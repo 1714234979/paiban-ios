@@ -3,25 +3,22 @@ import Observation
 import SwiftUI
 import WidgetKit
 
-// MARK: - 本地缓存
 
 /// App 沙盒 Documents 下、按用户 id 分文件的缓存。
 /// 切月不再每次走网络：月份按 "班组-yyyy-MM" 分开存，调班/请假按 "yyyy-MM" 存，
-/// 全年天数按 "yyyy" 存，工资配置与本地算好的工资按月存。
-/// 启动时先读缓存立刻显示，再后台静默刷新并写回。
 struct CachedData: Codable {
     var user: UserProfile?
     var month: MonthSchedule?                       // 旧版：最近一个月（兼容用）
     var pay: PayMonth?                              // 旧版：最近一个月工资（兼容用）
     var swaps: [SwapRecord]?
     var leaves: [LeaveRecord]?
-    var months: [String: MonthSchedule]?            // key: "班组-yyyy-MM"
-    var monthSwaps: [String: [SwapRecord]]?        // key: "yyyy-MM"
-    var monthLeaves: [String: [LeaveRecord]]?      // key: "yyyy-MM"
-    var monthOvertime: [String: [OvertimeRecord]]? // key: "yyyy-MM"
-    var yearDays: [String: [DaySchedule]]?         // key: "yyyy"，/me/range 全年天数
-    var payConfig: PayConfigData?                   // GET /api/v1/config 的 pay 一节
-    var payMonths: [String: PayMonth]?              // key: "yyyy-MM"，本地算好的工资
+    var months: [String: MonthSchedule]?
+    var monthSwaps: [String: [SwapRecord]]?
+    var monthLeaves: [String: [LeaveRecord]]?
+    var monthOvertime: [String: [OvertimeRecord]]?
+    var yearDays: [String: [DaySchedule]]?
+    var payConfig: PayConfigData?
+    var payMonths: [String: PayMonth]?
     var userMonths: [String: PayMonthRecord]?       // 1.2.7：同事自己的单月录入（各改各的，服务端存 user.payMonths）
     var savedAt: Date?
 }
@@ -53,7 +50,6 @@ enum CacheStore {
     }
 }
 
-// MARK: - App 状态
 
 /// 全 App 唯一的状态容器：当前用户、月份、缓存的月排班/工资/调班/请假、登录态。
 @MainActor
@@ -62,7 +58,6 @@ final class AppStore {
 
     let api = APIClient.shared
 
-    // 登录态
     var isLoggedIn = false
     var user: UserProfile? {
         didSet {
@@ -74,23 +69,29 @@ final class AppStore {
             // 换账号/退出：清掉旧账号的引导弹窗状态，免得串到新账号上。
             if Self.userKey(for: oldValue) != Self.userKey(for: user) {
                 needsHousingFundPrompt = false
-                housingFundPromptEvaluatedThisSession = false
+                hfPromptChecked = false
                 needsPensionReminder = false
-                needsHousingFundAnnualReminder = false
+                needsHFAnnual = false
                 needsSocialBaseReminder = false
-                annualRemindersEvaluatedThisSession = false
+                yearlyChecked = false
             }
-            // 第 30 条：工资权限刚开通（false→true）时，弹工资引导。
-            checkPayGuide()
             // 1.3.2.017（第 8 项）：工资权限刚开通（false→true）时，弹获批弹窗。
-            checkPayAccessGranted()
+            if let u = user, u.onboardingDone == true {
+                let key = lastPayAccessKey
+                let hadAccess = UserDefaults.standard.object(forKey: key) as? Bool
+                let now = u.payAccess ?? true
+                UserDefaults.standard.set(now, forKey: key)
+                if hadAccess == false && now {
+                    needsPayAccessGrantedAlert = true
+                }
+            }
             // 第 47 条：公积金没填时，弹一次窗让用户填。
             checkHousingFundPrompt()
             // 年度工资提醒（2026-12-01）：2 月 18 日养老、8 月 18 日公积金、9 月 1 日社保基数。
             checkAnnualReminders()
         }
     }
-    var isStarting = true          // 启动中（正在选路 / 试登录）
+    var isStarting = true
     var startupError: String?
 
     // 1.2.7.001：倒班设置（方式 + 班组 + 基准日 + 班组名 + 手动逐日班次），来自 profile；
@@ -101,7 +102,6 @@ final class AppStore {
 
     /// 工资页空状态（2026-11-27 10:28，老爷亲口定，取代第 30 条的自动弹窗）：
     /// 有工资权限、但 6 项核心设定（基本工资、奖金系数、岗位、入职年月、剩余年休假）
-    /// 里有没填的，第一次点开工资页只显示一个「填写工资设置」按钮，不显示任何
     /// 空数字或零；填完引导，工资页才开始正常显示数据。缴费基数不算在内——引导里
     /// 养老月扣可以空着，基数默认 5938，算工资时有默认值；引导完成时这 6 项一定都填了。
     /// 老爷不走这套：他的工资走全局配置（基本工资/缴费基数/岗位/入职时间都在全局里），
@@ -120,7 +120,6 @@ final class AppStore {
         didSet { appearance.saveLocal() }
     }
     /// 金额一键隐藏（1.3.2.013）：排班黑卡与工资页的金额全部脱敏为 ¥****；
-    /// 状态存本地（UserDefaults），下次进 App 还在；@Observable 改动即重绘。
     var hideAmounts: Bool = UserDefaults.standard.bool(forKey: "paiban-hide-amounts") {
         didSet { UserDefaults.standard.set(hideAmounts, forKey: "paiban-hide-amounts") }
     }
@@ -136,24 +135,19 @@ final class AppStore {
     var sharesSent: [ScheduleShare] = []
     var sharesReceived: [ScheduleShare] = []
 
-    // 服务器
     var serverBaseURL: String?
     var serverKind: ServerKind = .cloud
     var serverReachable = false
 
-    // 离线：服务器连不上时用缓存顶着，界面上显示“离线缓存”。
     var isOffline = false
     var cacheSavedAt: Date?
     /// 数据最后一次成功取数的时间（1.3.2.005，方案 §9 第四条）：
     /// 排班页/工资页显示“数据更新于 HH:mm”用。只在联网取数成功时更新
     ///（refreshMonth / refreshPayInputs / /me/pay 兜底）；本地重算成功但没取数
-    /// 时不更新——时间是取数时间，不是重算时间。冷启动读磁盘缓存时是缓存的
-    /// 写入时间（cache.savedAt）。不为这个时间多发一次网络请求。
     var lastSyncAt: Date?
 
-    // 排班
     var currentMonth = Date()              // 当前看的月份（Date 取当月 1 号即可）
-    var viewTeam: String = "B"             // 日历顶部的班组切换（可看别的班）
+    var viewTeam: String = "B"
     var month: MonthSchedule?
     var swaps: [SwapRecord] = []
     var leaves: [LeaveRecord] = []
@@ -165,60 +159,43 @@ final class AppStore {
     var pay: PayMonth?
     var isLoadingPay = false
 
-    // 本地算工资的输入（内存里一份，磁盘缓存里也有一份）
     @ObservationIgnored var payConfig: PayConfigData?
-    @ObservationIgnored var yearDaysCache: [String: [DaySchedule]] = [:]   // key: "yyyy"
-    @ObservationIgnored var payCache: [String: PayMonth] = [:]             // key: "yyyy-MM"，本地算好的工资
+    @ObservationIgnored var yearDaysCache: [String: [DaySchedule]] = [:]
+    @ObservationIgnored var payCache: [String: PayMonth] = [:]
     /// 1.2.7：同事自己的单月录入（各改各的；老爷的仍走全局 payConfig.months）。
     /// 服务端存 user.payMonths，GET /me 回传；离线时走磁盘缓存里的 userMonths。
     @ObservationIgnored var userMonths: [String: PayMonthRecord] = [:]
-    /// 小组件深链要跳的 Tab（0 排班 / 1 工资）：MainTabView 跟着它切。
     var selectedTab = 0
-    /// 没登录时点小组件进来的深链：先记下来，登录后进主界面再跳。
     @ObservationIgnored var pendingDeepLinkTab: Int?
-    /// 上次发给小组件的快照（内容不变时不重复写、不重复刷新，WidgetCenter 刷新有系统预算）。
     @ObservationIgnored private var lastPublishedSnapshot: WidgetSnapshot?
 
-    // 按月缓存（内存里一份，磁盘缓存里也有一份）
     // monthCache 是 @Observable 追踪的属性：滑页时每页直接读它，数据到了页面自己刷新，不用等整页重载。
-    var monthCache: [String: MonthSchedule] = [:]      // key: "班组-yyyy-MM"
-    @ObservationIgnored var swapsCache: [String: [SwapRecord]] = [:]       // key: "yyyy-MM"
-    @ObservationIgnored var leavesCache: [String: [LeaveRecord]] = [:]     // key: "yyyy-MM"
-    @ObservationIgnored var overtimeCache: [String: [OvertimeRecord]] = [:] // key: "yyyy-MM"
-    // 本地算好的月排班（8 天一轮）备忘：monthFor 每调一次就重算一次是 1.1.2 掉帧的主因，
-    // 这里按班组+年月记下来，只算一次；真数据到了走 monthCache 覆盖，不影响预取。
-    @ObservationIgnored var localMonthCache: [String: MonthSchedule] = [:]  // key 同 monthCacheKey
+    var monthCache: [String: MonthSchedule] = [:]
+    @ObservationIgnored var swapsCache: [String: [SwapRecord]] = [:]
+    @ObservationIgnored var leavesCache: [String: [LeaveRecord]] = [:]
+    @ObservationIgnored var overtimeCache: [String: [OvertimeRecord]] = [:]
+    @ObservationIgnored var localMonthCache: [String: MonthSchedule] = [:]
     /// 工资输入（payConfig / 全年天数）版本号：日历要靠它重画三薪标与底部统计，
-    /// 输入到齐就 +1 触发重画（yearDaysCache / payConfig 本身是 @ObservationIgnored，不触发重画）。
     var payInputsVersion = 0
     /// 工资缓存版本号（Gemini 1.3.2.011）：后台离主线程算好写入 payCache 后 +1，驱动工资页刷新。
     /// 必须是 @Observable 追踪的普通 var（不能加 @ObservationIgnored），
-    /// cachedPay / isComputingPay 里 `let _ = payCacheVersion` 靠它订阅。
     var payCacheVersion = 0
     /// 正在后台计算的工资月份 key → 归属任务 token（用于避免缓存未命中瞬间误显示“暂无工资数据”）。
-    /// token 制：旧预热任务被取消时，它的 defer 只清自己名下的 key，不会把新任务刚登记的同月 key 误删。
     @ObservationIgnored private var computingPayKeys: [String: UUID] = [:]
     /// 工资输入变更代数：输入变化时 +1，防止过期的后台计算结果写回 payCache。
     @ObservationIgnored private var payCalcGeneration = 0
-    /// 后台邻月工资预热任务。
     @ObservationIgnored private var prewarmPayTask: Task<Void, Never>?
     /// 本地磁盘缓存写入串行队列，避免 JSONEncoder + 写盘卡住主线程。
     @ObservationIgnored private static let cacheSaveQueue = DispatchQueue(label: "paiban.cache.save", qos: .utility)
-    /// 日历数据版本号（1.1.5）：日历每页只存一份数据快照，滑动中不读 store；
     /// 只有真正的数据变更才 +1 让各页重拍快照——调班/请假保存、刷新成功、换班组。
-    /// 滑页中的 prefetch / setCurrentMonth 不碰它，滑稳之前快照一动不动。
     var calendarVersion = 0
     /// 调班/请假缓存版本号（1.3.2.004）：预取回来新数据就 +1——排班页的记录框直接读
-    /// 月缓存（swapsCache/leavesCache），靠它重画，不用等整月刷新。
     var recordsVersion = 0
-    /// 正在后台取的月份，按「班组-yyyy-MM」记在途的 Task：同一个月只发一次请求，
     /// 再有人要这个月就直接复用正在跑的那个 Task（等它写完缓存），不要重复发请求。
     /// 1.1.4 只用一个 Set 记 key，只能“跳过”重复请求；现在记 Task，refreshMonth
-    /// 能 await 它、读它写好的缓存，是真正的复用。isLoadingMonth 还是只表示
     /// “当前月正在刷新”（UI 转圈用），去重逻辑全在这里。
     @ObservationIgnored private var monthLoadTasks: [String: Task<Void, Never>] = [:]
 
-    // App 内更新提示
     var pendingUpdate: VersionInfo?
     var updateNotice: String?
 
@@ -234,7 +211,6 @@ final class AppStore {
     var canEditCurrentCalendar: Bool { viewTeam == myTeam }
 
     /// 今天的班次（供排班页顶栏显示）：优先用已加载的当月/全年天数（带调班请假），
-    /// 没有就按 8 天一轮本地算基础班次。看别的月份时顶栏照样显示今天，不受切月影响。
     var todaySchedule: DaySchedule? {
         let todayString = DateUtil.string(from: Date())
         if let day = month?.day(for: todayString) { return day }
@@ -254,12 +230,10 @@ final class AppStore {
     /// 2026-11-24 起账号改用手机号，isOwner 改认手机号，不再认中文名「张晓文」。
     var isOwner: Bool { user?.username == "18765766628" }
 
-    /// 月份缓存 key：班组 + 年月（看别的班也分开存，不会串月）。
     private func monthCacheKey(team: String, year: Int, month: Int) -> String {
         "\(team)-\(year)-\(String(format: "%02d", month))"
     }
 
-    /// 工资缓存 key：年月。
     private func payCacheKey(year: Int, month: Int) -> String {
         String(format: "%04d-%02d", year, month)
     }
@@ -268,15 +242,13 @@ final class AppStore {
         DateUtil.yearMonth(of: currentMonth)
     }
 
-    // MARK: 启动
 
     /// 启动流程（本地优先）：Keychain 里有账号密码 + 本地有缓存，就直接进，
     /// 不等服务器；进去之后后台静默同步（服务器、数据、更新检查）。
-    /// 没账号或没缓存才走原来那套（连服务器、登录页）。
     func startup() async {
         isStarting = true
         startupError = nil
-        reloadWidgetsOnVersionChange()
+        reloadWidgets()
         if let lastId = UserDefaults.standard.string(forKey: lastUserIdKey),
            KeychainHelper.load() != nil,
            let cache = CacheStore.load(userId: lastId), cache.user != nil {
@@ -288,7 +260,34 @@ final class AppStore {
             // 不等后台同步（网络慢/断网时也不耽误弹）；后台同步的 refreshAll 里还会再调一次，
             // 权限已定就只重排，不重复弹。
             Task { _ = await ShiftReminder.ensurePermissionAndSchedule(store: self) }
-            Task { await backgroundSyncAfterLaunch() }
+            Task {
+            reloadWidgets()
+                    let reachable = await api.resolveServer()
+                    serverReachable = reachable
+                    serverBaseURL = api.baseURL
+                    serverKind = api.serverKind
+                    guard reachable else {
+                        isOffline = true
+                        return
+                    }
+                    do {
+                        let me = try await api.fetchMe()
+                        user = me
+                        isLoggedIn = true
+                        isOffline = false
+                        viewTeam = me.displayTeam
+                        UserDefaults.standard.set(me.id ?? me.username ?? "", forKey: lastUserIdKey)
+                        registerThisDevice()
+                        await refreshAll()
+                        await checkForUpdateAfterLaunch()
+                    } catch {
+                        if let apiError = error as? APIError, apiError.message == APIError.unreachable.message {
+                            isOffline = true
+                        } else {
+                            isLoggedIn = false
+                        }
+                    }
+            }
             return
         }
         let reachable = await api.resolveServer()
@@ -296,7 +295,6 @@ final class AppStore {
         serverBaseURL = api.baseURL
         serverKind = api.serverKind
         guard reachable else {
-            // 连不上服务器：有缓存就离线进，没有就报连不上。
             isStarting = false
             if let lastId = UserDefaults.standard.string(forKey: lastUserIdKey),
                let cache = CacheStore.load(userId: lastId), cache.user != nil {
@@ -321,7 +319,6 @@ final class AppStore {
             await checkForUpdateAfterLaunch()
         } catch {
             isStarting = false
-            // session 失效或未登录：有缓存也不自动进（账号可能换了），回登录页。
             // 但如果是纯网络问题且有缓存，仍可离线看。
             if let apiError = error as? APIError, apiError.message == APIError.unreachable.message,
                let lastId = UserDefaults.standard.string(forKey: lastUserIdKey),
@@ -337,49 +334,17 @@ final class AppStore {
 
     /// 进去之后后台静默同步：选路 → 验 session → 刷新数据 → 查更新。
     /// 联不上就离线用着，不打扰；只有 session 明确失效（不是网络问题）才回登录页。
-    private func backgroundSyncAfterLaunch() async {
-        reloadWidgetsOnVersionChange()
-        let reachable = await api.resolveServer()
-        serverReachable = reachable
-        serverBaseURL = api.baseURL
-        serverKind = api.serverKind
-        guard reachable else {
-            isOffline = true
-            return
-        }
-        do {
-            let me = try await api.fetchMe()
-            user = me
-            isLoggedIn = true
-            isOffline = false
-            viewTeam = me.displayTeam
-            UserDefaults.standard.set(me.id ?? me.username ?? "", forKey: lastUserIdKey)
-            registerThisDevice()
-            await refreshAll()
-            await checkForUpdateAfterLaunch()
-        } catch {
-            if let apiError = error as? APIError, apiError.message == APIError.unreachable.message {
-                isOffline = true
-            } else {
-                // 不是网络问题，是 session/账号问题：回登录页。
-                isLoggedIn = false
-            }
-        }
-    }
-
+    
     /// 设备直连登记（1.2.7.004）：登录成功后、启动同步成功后，把本机
     /// identifierForVendor 登记到用户名下；小组件凭设备号拉数据，不用填密钥。
     /// 后台静默做，失败不打扰用户（小组件走缓存）。
-    /// 重装后设备号会变，启动时重登记能自己接上。
     private func registerThisDevice() {
         Task { await api.registerDevice() }
     }
 
     /// 版本变了就强制刷新小组件时间线（1.2.7.006）：App 更新后小组件扩展也换了
-    /// 新代码，但快照内容没变时 publishWidgetSnapshot 不会触发刷新，小组件会
-    /// 一直跑旧扩展、看着像「只改了版号」。每个版本只刷一次，不浪费系统预算；
     /// 装好打开 App 就生效，不用删掉重加。离线也刷（刷的是扩展代码，不用联网）。
-    private func reloadWidgetsOnVersionChange() {
+    private func reloadWidgets() {
         let key = "paiban.widgetReloadedVersion"
         let current = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
         guard !current.isEmpty else { return }
@@ -389,7 +354,6 @@ final class AppStore {
         }
     }
 
-    // MARK: 登录 / 注册 / 退出
 
     func login(username: String, password: String) async throws {
         if !serverReachable, !(await api.resolveServer()) {
@@ -412,7 +376,6 @@ final class AppStore {
     }
 
     /// 手机号 + 验证码登录（1.1.3）：与账号密码登录同一套后续流程（fetchMe → 设用户 → 读缓存 → 刷新）。
-    /// 没有密码，不存 Keychain；下次启动走 session（7 天）或缓存离线进。
     /// 新手机号会自动建账号（用户名是「手机+后 4 位」），显示名可在设置页改。
     func loginWithSms(phone: String, code: String) async throws {
         if !serverReachable, !(await api.resolveServer()) {
@@ -466,7 +429,6 @@ final class AppStore {
     }
 
     /// 找回已注销的账号（1.3.2.018）：30 天冷静期内同一手机号重新注册时选
-    /// 「找回旧账号数据」走这里。恢复成功后按注册成功一样登录并进引导。
     func restoreCancelledAccount(username: String, password: String) async throws {
         if !serverReachable, !(await api.resolveServer()) {
             throw APIError.unreachable
@@ -546,13 +508,11 @@ final class AppStore {
         lastSyncAt = nil
         selectedTab = 0
         pendingDeepLinkTab = nil
-        // 退出后小组件没数据可显示：清掉共享区的快照，让它显示占位。
         lastPublishedSnapshot = nil
         WidgetSnapshotStore.clear()
         WidgetKinds.reloadTimelines()
     }
 
-    // MARK: 缓存
 
     private func cacheUserId() -> String? {
         user?.id ?? user?.username ?? UserDefaults.standard.string(forKey: lastUserIdKey)
@@ -593,7 +553,6 @@ final class AppStore {
         else if let s = cache.swaps { swaps = s }
         if let l = leavesCache[mk] { leaves = l }
         else if let l = cache.leaves { leaves = l }
-        // 工资输入与本地算好的工资。
         payConfig = cache.payConfig
         yearDaysCache = cache.yearDays ?? [:]
         payCache = cache.payMonths ?? [:]
@@ -634,10 +593,69 @@ final class AppStore {
         Self.cacheSaveQueue.async {
             CacheStore.save(userId: id, cache: snapshot)
         }
-        publishWidgetSnapshot()
+        guard isLoggedIn else { return }
+                let snap: WidgetSnapshot = {
+                let now = Date()
+                        let todayString = DateUtil.string(from: now)
+                        let ym = DateUtil.yearMonth(of: now)
+                        let history = user?.teamHistory ?? []
+                        let inputs = todayPayInputs
+                        // 某天的数据：优先全年天数/当月数据（带调班请假），没有就按班组 + 8 天一轮基础班次算。
+                        func dayFor(_ date: Date) -> WidgetSnapshot.Day {
+                            let ds = DateUtil.string(from: date)
+                            let y = DateUtil.yearMonth(of: date).year
+                            if let d = yearDaysCache[String(y)]?.first(where: { $0.date == ds }) {
+                                return WidgetSnapshot.Day(date: ds, shift: d.shift, onLeave: d.onLeave == true, leaveType: d.leaveType, isToday: ds == todayString)
+                            }
+                            if let d = month?.day(for: ds) {
+                                return WidgetSnapshot.Day(date: ds, shift: d.shift, onLeave: d.onLeave == true, leaveType: d.leaveType, isToday: ds == todayString)
+                            }
+                            let team = ScheduleCalculator.teamForDate(ds, history: history, fallbackTeam: myTeam)
+                            let base = ScheduleCalculator.baseShift(team: team, date: date, rotation: rotation)
+                            return WidgetSnapshot.Day(date: ds, shift: base, onLeave: false, leaveType: nil, isToday: ds == todayString)
+                        }
+                        let weekday = DateUtil.calendar.component(.weekday, from: now) - 1
+                        let weekStart = DateUtil.addingDays(now, -weekday)
+                        let week = (0..<7).map { dayFor(DateUtil.addingDays(weekStart, $0)) }
+                        let dim = DateUtil.daysInMonth(year: ym.year, month: ym.month)
+                        var monthDays: [WidgetSnapshot.Day] = []
+                        for d in 1...dim {
+                            if let date = DateUtil.calendar.date(from: DateComponents(year: ym.year, month: ym.month, day: d)) {
+                                monthDays.append(dayFor(date))
+                            }
+                        }
+                        // 本月工资（本地算好的那份）。没工资权限不放工资数（第 29 条补充规矩：钱跟着 payAccess 走）。
+                        let hasPayAccess = payAccess
+                        let payMonth = hasPayAccess ? payFor(year: ym.year, month: ym.month) : nil
+                        let pay = payMonth.map { WidgetSnapshot.Pay(year: ym.year, month: ym.month, salarySubtotal: $0.salarySubtotal, salaryNet: $0.salaryNet, bonusAfterTax: $0.bonusAfterTax, grandTotal: $0.grandTotal, bonusTotal: $0.bonusTotal, incomeTax: $0.incomeTax, attendance: $0.attendance, tripleDays: $0.tripleDays, overtimeDays: $0.overtimeDays) }
+                        // 今日预估输入（第 40 条）：当日分摊与加成（dayEstimateInputs 算好的整份）；
+                        // 没权限时归 0（小组件不显示钱）。
+                        let estInputs = estimateInputs(for: todayString)
+                        return WidgetSnapshot(
+                            savedAt: now,
+                            displayName: user?.displayName ?? user?.username,
+                            team: myTeam,
+                            teamHistory: history,
+                            today: dayFor(now),
+                            week: week,
+                            monthDays: monthDays,
+                            monthYear: ym.year,
+                            month: ym.month,
+                            pay: pay,
+                            baseSalary: inputs.baseSalary,
+                            earlyRate: inputs.earlyRate,
+                            midRate: inputs.midRate,
+                            mealRate: inputs.mealRate,
+                            payAccess: hasPayAccess,
+                            todayInputs: hasPayAccess ? estInputs.inputs : PayCalc.DayEstimateInputs()
+                        )
+                }()
+                guard snap != lastPublishedSnapshot else { return }
+                lastPublishedSnapshot = snap
+                WidgetSnapshotStore.save(snap)
+                WidgetKinds.reloadTimelines()
     }
 
-    // MARK: 刷新
 
     /// 读缓存后后台刷新：/me + 当月 + 工资输入（配置 + 全年天数）+ 当月工资。
     func refreshAll() async {
@@ -654,49 +672,52 @@ final class AppStore {
         }
         persistCache()
         // 1.2.7.001：节假日同步（服务端更新时间变了就拉新数据，只刷新日历标注）。
-        await checkHolidaysUpdate()
+        do {
+                    let info = try await api.fetchVersion(channel: UpdateChecker.channel)
+                    if let serverUpdatedAt = info.holidaysUpdatedAt,
+                       serverUpdatedAt != holidaysUpdatedAt {
+                        holidaysUpdatedAt = serverUpdatedAt
+                        let year = info.holidaysYear?.first ?? DateUtil.yearMonth(of: Date()).year
+                        _ = await refreshHolidays(year: year)
+                        return
+                    }
+                    // 服务端没给时间戳（老版本）或没变：只保证当年数据在本地。
+                    let year = DateUtil.yearMonth(of: Date()).year
+                    if holidays[DateUtil.string(from: Date())] == nil {
+                        _ = await refreshHolidays(year: year)
+                    }
+                } catch { return }
+                if DateUtil.yearMonth(of: Date()).month == 12 {
+                    _ = await refreshHolidays(year: DateUtil.yearMonth(of: Date()).year + 1)
+                }
         // 1.2.9.001（第 35 条）：排班变了，班次推送提醒重新排（未来 7 天）。
         // 提醒开着但权限还是未决定，就先弹系统权限请求（只弹一次），拿到了再排；
-        // 被拒就把开关关掉——开关不能看着开、实际一条都没排。
         _ = await ShiftReminder.ensurePermissionAndSchedule(store: self)
-        // 1.1.4：重装恢复——登录后把账号的完整数据从云端拉回来（后台静默，不拖登录）。
-        restoreFullDataFromCloud()
+        Task {
+                    if user?.teamHistory == nil {
+                        _ = try? await refreshTeamHistory()
+                    }
+                    let year = DateUtil.yearMonth(of: Date()).year
+                    for month in 1...12 {
+                        prefetchMonth(year: year, month: month)
+                        try? await Task.sleep(nanoseconds: 50_000_000)
+                    }
+                }
     }
 
     /// 登录后从云端把账号的完整数据拉回来（重装恢复）：除了 refreshAll 取的当月 +
     /// 工资配置，再把 teamHistory 与当年各月的调班/请假/加班都补进缓存。
     /// 1.1.4：原来 refreshAll 只取当月，其他月份只在滑到时才 prefetch——重装后
-    /// 登录，滑到 12 月（有调班对子）那一刻会先看到 8 天一轮的基础排班、等网络
     /// 回来才变出调班，看着像丢了（数据其实都在服务端）。现在登录后后台静默补：
     /// 当年 1–12 月逐月 prefetch（有记录的月份写进缓存，没记录的返回空数组也记下，
     /// 下次滑到直接就是真数据、不闪基础排班）。登录本身不被拖住（后台 Task，
     /// 当月与关键资料先出，其余慢慢补）；服务端是唯一真源，本地缓存只供离线。
     /// teamHistory：fetchMe 的 profile 里已经带了（服务端 getProfile 返回），
     /// 这里再兜底一次——如果是 nil（旧数据/异常），调 refreshTeamHistory 补取。
-    /// prefetchMonth 自带去重（已缓存/正在取的跳过），重复调也不会重复发请求。
-    private func restoreFullDataFromCloud() {
-        Task {
-            if user?.teamHistory == nil {
-                _ = try? await refreshTeamHistory()
-            }
-            let year = DateUtil.yearMonth(of: Date()).year
-            for month in 1...12 {
-                prefetchMonth(year: year, month: month)
-                // 让出一点时间，别 12 个月同时冲出去。
-                try? await Task.sleep(nanoseconds: 50_000_000)
-            }
-        }
-    }
-
+    
     /// 刷新当月：有缓存先直接显示（不转圈），再后台静默刷新；没缓存才转圈等网络。
     /// 看自己班组走服务端 /me/month；看别的班组本地算基础排班。
     /// 滑页时要哪月给哪月：有缓存直接给缓存；没缓存先按本地 8 天一轮算顶上（秒出、不闪白），
-    /// 但只算一次、记进 localMonthCache——1.1.2 每调一次就重算一次（每格 ~30 天 × DateFormatter），
-    /// 滑页时每页调 3 次、每次重绘全调，是掉帧的主因。真数据到了走 monthCache 覆盖，
-    /// 预取照常发（localMonthCache 不影响 monthCache 的预取判断）。
-    /// 看别的班：本地月上再叠我自己的调班记录里 partner==这个班的那几条
-    /// （overlayPartnerRecords），对方那天按调班后显示；叠加每次现算、不进缓存，
-    /// 我的调班记录到了（prefetch 成功、日历重拍快照）就自动带上。
     func monthFor(year: Int, month: Int) -> MonthSchedule {
         let key = monthCacheKey(team: viewTeam, year: year, month: month)
         if let cached = monthCache[key] { return cached }
@@ -713,12 +734,8 @@ final class AppStore {
     /// 某月调班记录（月缓存里读，1.3.2.004）：到了返回数组，没到返回 nil——
     /// 视图显示“正在加载…”，不错当成“没有记录”。预取由 monthFor/prefetchMonth 顺带做。
     func swapsFor(year: Int, month: Int) -> [SwapRecord]? { swapsCache[payCacheKey(year: year, month: month)] }
-    /// 某月请假记录（同上）。
     func leavesFor(year: Int, month: Int) -> [LeaveRecord]? { leavesCache[payCacheKey(year: year, month: month)] }
 
-    /// 看别的班的日历：本地 8 天一轮的基础上，叠上我自己的调班记录里 partner==这个班的那几条
-    /// （对方那天最终上的班 = 记录里的 partnerShift；对方那天是替我上的，记 partner=我这边的班、
-    /// partnerShift=我这天最终的班）。请假顶岗的记录也在同一份 overrides 里，一起叠上。
     /// 只读我自己的数据，不动对方账号（老爷 2026-11-26 08:59 定）。
     private func overlayPartnerRecords(_ month: MonthSchedule, year: Int, month monthNum: Int) -> MonthSchedule {
         guard viewTeam != myTeam, var days = month.days else { return month }
@@ -742,7 +759,14 @@ final class AppStore {
             d.totalHours = parts.count * 8
             d.timeLabel = parts.isEmpty ? nil : parts.map { ShiftStyle.timeRange(for: $0) }.joined(separator: " + ")
             d.start = parts.isEmpty ? nil : Self.shiftStart(of: parts.first!)
-            d.end = parts.isEmpty ? nil : Self.shiftEnd(of: parts.last!)
+            d.end = parts.isEmpty ? nil : {
+                switch parts.last! {
+                case "日班": return "16:00"
+                case "中班": return "24:00"
+                case "早班": return "08:00"
+                default: return nil
+                }
+            }()
             days[i] = d
         }
         var m = month
@@ -750,7 +774,6 @@ final class AppStore {
         return m
     }
 
-    /// 单班的上班时间（与 ScheduleCalculator.timeStart/timeEnd 同表，overlay 用）。
     private static func shiftStart(of shift: String) -> String? {
         switch shift {
         case "日班": return "08:00"
@@ -760,18 +783,8 @@ final class AppStore {
         }
     }
 
-    /// 单班的下班时间（与 ScheduleCalculator.timeStart/timeEnd 同表，overlay 用）。
-    private static func shiftEnd(of shift: String) -> String? {
-        switch shift {
-        case "日班": return "16:00"
-        case "中班": return "24:00"
-        case "早班": return "08:00"
-        default: return nil
-        }
-    }
-
+    
     /// 取某月真数据，失败重试 3 次（退避 0.5/1 秒）。取消（滑走了）不重试，直接抛。
-    /// prefetchMonth 与 refreshMonth 共用；1.1.4 加载可靠。
     private func fetchMonthWithRetry(year: Int, month: Int) async throws -> MonthSchedule {
         var lastError: Error?
         for attempt in 0..<3 {
@@ -789,16 +802,10 @@ final class AppStore {
         throw lastError ?? APIError.unreachable
     }
 
-    /// 后台取某月的真数据（调班/请假都带上），到了写进缓存；月缓存与调班/请假
     /// 缓存都齐了才跳过（缺任何一项都补取，免得记录一直空白），正在取的直接跳过。
     /// 1.1.4（加载可靠，老爷 06:04 定性「不是没画全，是加载失败」）：
-    /// 原来 fetchMonth 失败只记一条日志、不重试，滑页时网络抖一下那月就一直是
-    /// 本地 fallback；fetchSwaps/fetchLeaves 失败还默认 [] 写进缓存，守卫一看
-    /// “有值”就再也不补取，记录永久空白。现在 fetchMonth 失败重试 3 次
     /// （fetchMonthWithRetry）；调班/请假/加班哪路失败就不写那路的缓存（留 nil，
     /// 下次 prefetch 再补），不把失败当成“没有记录”固化下来。
-    /// prefetch 的 Task 不随滑页取消（滑页只取消 refreshMonth 的防抖任务），
-    /// 在途的加载一定跑完写进缓存，滑走再滑回来数据还在。
     func prefetchMonth(year: Int, month: Int) {
         let key = monthCacheKey(team: myTeam, year: year, month: month)
         let mk = payCacheKey(year: year, month: month)
@@ -809,8 +816,6 @@ final class AppStore {
                 monthLoadTasks.removeValue(forKey: key)
                 persistCache()
             }
-            // fetchMonth 失败重试 3 次（fetchMonthWithRetry）；3 次都失败就不写缓存，
-            // 下次滑到/预取时守卫还会再试，不静默留空。
             let m: MonthSchedule
             do {
                 m = try await fetchMonthWithRetry(year: year, month: month)
@@ -839,7 +844,6 @@ final class AppStore {
         let key = monthCacheKey(team: viewTeam, year: ym.year, month: ym.month)
         let monthKey = payCacheKey(year: ym.year, month: ym.month)
         if viewTeam == myTeam {
-            // 先用内存缓存顶上（切月秒出），再后台静默刷新。
             applyCachedMonth()
             let hadCache = month?.year == ym.year && month?.month == ym.month
             if !hadCache { isLoadingMonth = true }
@@ -859,11 +863,7 @@ final class AppStore {
                 }
             }
             do {
-                // 先把四趟取完（各在自己的 await 里），再一次性把结果写进追踪属性：
-                // 1.1.2 是取一趟写一次，每次写都触发一次整页重绘，滑页时连着重绘好几次才卡。
                 // 同步连续写多个追踪属性，SwiftUI 只算一次重绘。
-                // 1.1.4：fetchMonth 失败重试 3 次（fetchMonthWithRetry），别让一次网络
-                // 抖动就让落定那月的 store.month 一直是旧数；取消（滑走了）不重试。
                 let fetchedMonth = try await fetchMonthWithRetry(year: ym.year, month: ym.month)
                 let fetchedSwaps = (try? await api.fetchSwaps(year: ym.year, month: ym.month)) ?? swaps
                 let fetchedLeaves = (try? await api.fetchLeaves(year: ym.year, month: ym.month)) ?? leaves
@@ -877,7 +877,6 @@ final class AppStore {
                 leavesCache[monthKey] = fetchedLeaves
                 overtimeCache[monthKey] = fetchedOvertime
                 isOffline = false
-                // 1.1.5：刷新成功才让日历各页重拍快照（滑页防抖保证这时已经落定）。
                 calendarVersion += 1
                 // 1.3.2.005：这趟取数成功了，更新“数据更新于”时间。
                 lastSyncAt = Date()
@@ -891,7 +890,6 @@ final class AppStore {
                 }
             }
         } else {
-            // 看别的班：本地按 8 天一轮算基础排班（无调班/请假），即时显示（走 monthFor 的备忘，不重算）。
             month = monthFor(year: ym.year, month: ym.month)
             swaps = []
             leaves = []
@@ -901,31 +899,26 @@ final class AppStore {
     }
 
     /// 把服务端单日数据直接补进日历缓存：调班/请假/取消保存成功后立刻调，
-    /// 日历网格读的就是 monthCache，不用等整月刷新回来；整月刷新随后仍会跑一遍对账。
-    /// 1.1.2 的教训：只改 month 不写 monthCache（取消请假那路），网格就一直是老的，
     /// 后台整月刷新一慢，用户看到的就是“保存成功了，日历没变”。
-    private func patchDayIntoCaches(_ day: DaySchedule) {
-        let comps = DateUtil.yearMonth(of: DateUtil.date(from: day.date) ?? Date())
-        let key = monthCacheKey(team: viewTeam, year: comps.year, month: comps.month)
-        if var cached = monthCache[key], var days = cached.days,
-           let i = days.firstIndex(where: { $0.date == day.date }) {
-            days[i] = day
-            cached.days = days
-            monthCache[key] = cached
-        }
-        if var m = month, m.year == comps.year, m.month == comps.month,
-           var days = m.days, let i = days.firstIndex(where: { $0.date == day.date }) {
-            days[i] = day
-            m.days = days
-            month = m
-        }
-        persistCache()
-    }
-
+    
     /// 从服务端取某天最新状态，补进日历缓存（失败静默，整月刷新会兜底）。
     private func refreshDayOnCalendar(date: String) async {
         if let day = try? await api.fetchDay(date: date) {
-            patchDayIntoCaches(day)
+            let comps = DateUtil.yearMonth(of: DateUtil.date(from: day.date) ?? Date())
+                    let key = monthCacheKey(team: viewTeam, year: comps.year, month: comps.month)
+                    if var cached = monthCache[key], var days = cached.days,
+                       let i = days.firstIndex(where: { $0.date == day.date }) {
+                        days[i] = day
+                        cached.days = days
+                        monthCache[key] = cached
+                    }
+                    if var m = month, m.year == comps.year, m.month == comps.month,
+                       var days = m.days, let i = days.firstIndex(where: { $0.date == day.date }) {
+                        days[i] = day
+                        m.days = days
+                        month = m
+                    }
+                    persistCache()
         }
     }
 
@@ -938,7 +931,6 @@ final class AppStore {
         async let daysTask: [DaySchedule]? = try? await api.fetchRangeDays(
             start: String(format: "%04d-01-01", year), days: daysInYear)
         // 1.3.2.005：输入取回来了就是一次成功取数，更新“数据更新于”时间；
-        // 两趟都没取到（没网）就不更新，时间还停在上次取数成功那次。
         if let cfg = await configTask { payConfig = cfg; lastSyncAt = Date() }
         if let days = await daysTask, !days.isEmpty {
             yearDaysCache[String(year)] = days
@@ -950,31 +942,23 @@ final class AppStore {
         }
     }
 
-    /// 本地算某月工资（不走网络）。算得出就返回，算不出（缺全年天数或配置）返回 nil。
-    func computeLocalPay(year: Int, month: Int) -> PayMonth? {
-        guard let cfg = payConfig?.settings,
-              let days = yearDaysCache[String(year)], !days.isEmpty else { return nil }
-        let recorded = isOwner ? (payConfig?.months ?? [:]) : userMonths
-        let effective = isOwner ? (payConfig?.effective ?? [:]) : [:]
-        let offset = isOwner ? (cfg.annualLeaveUsedOffset?[String(year)] ?? 0) : 0
-        return PayCalc.computePay(
-            yearDays: days, global: cfg, userSettings: user?.paySettings,
-            recordedMonths: recorded, effective: effective,
-            annualLeaveOffset: offset, year: year, month: month
-        )
-    }
-
-    /// 取某月工资（本地算，带缓存）：先看 payCache，没有就本地算并记进缓存。
-    /// 1.1.4：triplePayInfo 原来每次渲染都调 computeLocalPay 跑完整 PayCalc
-    ///（日历每页、底部统计、工资页都调），滑页时几页一起算、主线程被占满就掉帧。
-    /// 现在走 payCache 备忘，同一月只算一次；输入变了（refreshPayInputs 清年缓存、
-    /// updatePayMonthField 走 refreshPay 重算）缓存跟着失效，不会拿旧数。
+    
     /// 注意 payCache 是 @ObservationIgnored，写缓存本身不触发重绘；真正要重画时靠
-    /// pay / monthCache / payInputsVersion 这些追踪属性驱动。
     func payFor(year: Int, month: Int) -> PayMonth? {
         let key = payCacheKey(year: year, month: month)
         if let cached = payCache[key] { return cached }
-        if let local = computeLocalPay(year: year, month: month) {
+        if let local: PayMonth? = {
+            guard let cfg = payConfig?.settings,
+                          let days = yearDaysCache[String(year)], !days.isEmpty else { return nil }
+                    let recorded = isOwner ? (payConfig?.months ?? [:]) : userMonths
+                    let effective = isOwner ? (payConfig?.effective ?? [:]) : [:]
+                    let offset = isOwner ? (cfg.annualLeaveUsedOffset?[String(year)] ?? 0) : 0
+                    return PayCalc.computePay(
+                        yearDays: days, global: cfg, userSettings: user?.paySettings,
+                        recordedMonths: recorded, effective: effective,
+                        annualLeaveOffset: offset, year: year, month: month
+                    )
+        }() {
             payCache[key] = local
             return local
         }
@@ -982,13 +966,11 @@ final class AppStore {
     }
 
     /// 只读工资缓存（O(1)，绝不在主线程同步算工资）：PayView 渲染专用。
-    /// 订阅 payCacheVersion：后台算好写缓存就 +1，页面跟着刷新。
     func cachedPay(year: Int, month: Int) -> PayMonth? {
         let _ = payCacheVersion
         return payCache[payCacheKey(year: year, month: month)]
     }
 
-    /// 某月是否正在后台计算中（PayView 用来区分“计算中”与“无数据”）。
     func isComputingPay(year: Int, month: Int) -> Bool {
         let _ = payCacheVersion
         return computingPayKeys[payCacheKey(year: year, month: month)] != nil
@@ -1005,8 +987,7 @@ final class AppStore {
 
     /// 工资设置保存后：旧缓存全是按旧设置算的（没填时按 2420 兜底），全清掉再按
     /// 新设置重算——当月立刻重算，再后台预热前后 5 年（61 个月），滑到哪月都有数。
-    /// 代数 +1 会让在途的旧预热任务算完不写回，不会把旧设置的数写进新缓存。
-    func refreshPayAfterSettingsChange() async {
+    func refreshPay() async {
         payCache.removeAll()
         payCalcGeneration += 1
         payCacheVersion += 1
@@ -1043,13 +1024,9 @@ final class AppStore {
         }.value
     }
 
-    /// 以指定年月为中心，由近及远（0, +1, -1, +2, -2 ... ±radius）后台预热工资缓存；
     /// 全部在离主线程计算，切月瞬间主线程零同步计算。
     /// 1.3.3.006（老爷 2026-11-29 亲口令）：窗口改成前后 5 年（radius 默认 30，
-    /// 共 61 个月）——填完工资设置后接着算 5 年，滑动切月窗口跟着走、继续算。
     /// 登记“计算中”在创建 Task 之前同步做（不在 Task 体内才登记）：
-    /// setPayMonth 到 Task 启动之间有空档，晚登记会让 monthBreakdown 闪一下“暂无工资数据”。
-    /// token 制：旧任务被取消后，它的 defer 只清自己名下的 key，不会误删新任务刚登记的同月 key。
     func prewarmPayAround(year: Int, month: Int, radius: Int = 30) {
         let center = year * 12 + (month - 1)
         var ordered: [(year: Int, month: Int)] = [(year, month)]
@@ -1060,7 +1037,6 @@ final class AppStore {
             ordered.append((minus / 12, minus % 12 + 1))
         }
 
-        // 先筛选出还没算好的月份与缺全年天数的年份。
         let missingMonths = ordered.filter { payCache[payCacheKey(year: $0.year, month: $0.month)] == nil }
         let missingYears = Array(Set(missingMonths.map { $0.year }).filter { yearDaysCache[String($0)] == nil }).sorted()
         guard !missingMonths.isEmpty else { return }
@@ -1127,7 +1103,6 @@ final class AppStore {
     }
 
     /// 切月（工资页）：只读 payCache，不在主线程同步算工资、不每次切月写盘；
-    /// 万一未命中缓存则交给后台 prewarm 算完刷新。
     func setPayMonth(year: Int, month: Int) {
         payYearMonth = (year, month)
         let key = payCacheKey(year: year, month: month)
@@ -1140,12 +1115,9 @@ final class AppStore {
     }
 
     /// 补齐指定年份的全年天数 + 工资配置（日历的三薪标与底部统计要用，本地算的输入）。
-    /// 只补没缓存的年份；到齐后 payInputsVersion +1，让日历重画。
     func ensureYearDays(years: [Int]) async {
-        if payConfig == nil {
-            if let cfg = try? await api.fetchPayConfig() {
-                payConfig = cfg
-            }
+        if payConfig == nil, let cfg = try? await api.fetchPayConfig() {
+            payConfig = cfg
         }
         for year in years {
             if yearDaysCache[String(year)] != nil { continue }
@@ -1159,12 +1131,10 @@ final class AppStore {
     }
 
     /// 某月工资里的三薪日期与加班天数（日历用）：三薪日 = 法定节假日上班的天里、
-    /// 超出基本天数的那几天（按日期顺序取前 tripleDays 天，与工资页 tripleDates 一致）；
     /// 加班天数 = 工资算法的 overtimeDays。只在看自己班时用（别人的班没有我的工资）。
-    /// 本地算（computeLocalPay，带缓存）；输入没到齐算不出时返回 nil（日历先不标，等输入到了重画）。
     func triplePayInfo(year: Int, month: Int) -> (tripleDates: Set<String>, tripleDays: Double, overtimeDays: Double)? {
         guard viewTeam == myTeam else { return nil }
-        // 1.1.4：走 payFor（带 payCache 备忘），不再每次调 computeLocalPay 现算。
+        // 1.1.4：走 payFor（带 payCache 备忘），不再每次现算。
         guard let pay = payFor(year: year, month: month) else { return nil }
         // 三薪按班次标：按时间顺序累加每一天的班次数，累计班次还没达到三薪数那几天都标
         // （双班那天 2 个班次，一天就占满 2 个三薪；只有部分班次算三薪那天也标）。
@@ -1179,7 +1149,6 @@ final class AppStore {
         return (tripleSet, pay.tripleDays ?? 0, pay.overtimeDays ?? 0)
     }
 
-    /// 刷新工资：优先命中缓存；需要计算时一律离主线程跑，不阻塞切月。
     func refreshPay(forceRecompute: Bool = false) async {
         let year = payYearMonth.year
         let month = payYearMonth.month
@@ -1192,7 +1161,6 @@ final class AppStore {
 
         if payConfig?.settings != nil, let days = yearDaysCache[String(year)], !days.isEmpty {
             let gen = payCalcGeneration
-            // token 制：算的过程中 prewarm 可能给同月登了新的记，算完只清自己名下的，
             // 不误删 prewarm 的登记（否则 isComputingPay 提前变 false、闪“暂无工资数据”）。
             let token = UUID()
             computingPayKeys[key] = token
@@ -1263,7 +1231,6 @@ final class AppStore {
         month = m
         let mk = payCacheKey(year: currentYearMonth.year, month: currentYearMonth.month)
         monthCache[monthCacheKey(team: viewTeam, year: currentYearMonth.year, month: currentYearMonth.month)] = m
-        // 1.1.5：请假乐观更新也要让日历各页重拍快照（日历立刻变，不等后台刷新）。
         calendarVersion += 1
         var rec = leaves.first { $0.date == date } ?? LeaveRecord(date: date)
         rec.type = type; rec.note = note
@@ -1297,16 +1264,12 @@ final class AppStore {
 
     // MARK: 调班互换（空间那套，1.2.9.001 第 31 条）
 
-    /// 四班同取：从 start 起连续 N 天、四个班组的日程（调班候选卡片与还班日列表用）。
     /// 当天详情打开调班/请假流程时现取（数据小、一次取够当月窗口），不做长期缓存。
     func fetchTeamsRange(start: String, days: Int) async throws -> TeamsRangeResponse {
         try await api.fetchTeamsRange(start: start, days: days)
     }
 
     /// 提交调班（1.2.9.001 第 31 条：空间那套，配对互换）：
-    /// 替班日我休息、partner 替我上 partnerShift（对方那天最终的班）；
-    /// paybackDate 为空 = 待还班，给了就同时写还班日（我上 paybackMyShift，对方休息）。
-    /// 只写我自己的记录，不动对方账号。
     /// 与乐观更新的那几路不同，这里等服务端回话再报成功——连班禁令由服务端最终裁定，
     /// 失败要把服务端的中文错误原样显示出来，不能先报“已保存”再悄悄回滚。
     func submitSwap(date: String, partner: String, partnerShift: String, note: String?,
@@ -1314,7 +1277,6 @@ final class AppStore {
         let result = try await api.postSwap(date: date, myShift: nil, partner: partner, partnerShift: partnerShift,
                                             note: note, paybackDate: paybackDate, paybackMyShift: paybackMyShift)
         // 先把替班日（+还班日）的服务端最新状态直接补进日历缓存，日历立刻变；
-        // 整月刷新随后跑一遍，把统计和记录列表也对上。
         await refreshDayOnCalendar(date: date)
         if let payback = result.paybackDate { await refreshDayOnCalendar(date: payback) }
         await refreshMonth()
@@ -1324,7 +1286,6 @@ final class AppStore {
     }
 
     /// 给待还班的调班补填还班日（1.2.9.001 第 31 条）：
-    /// myShift = 还班日那天我最终上的班（我自己那天的班 + 那次调班里我被替掉的班并成的组合班）。
     func fillSwapPayback(coverDate: String, paybackDate: String, myShift: String) async throws {
         try await api.postSwapPayback(coverDate: coverDate, paybackDate: paybackDate, myShift: myShift)
         await refreshDayOnCalendar(date: coverDate)
@@ -1343,7 +1304,6 @@ final class AppStore {
         await refreshPay()
     }
 
-    /// 请假日安排顶岗：对方替我上我那天的班。
     func submitLeaveCover(date: String, partner: String, partnerShift: String, note: String?) async throws {
         try await api.postLeaveCover(date: date, partner: partner, partnerShift: partnerShift, note: note)
         await refreshDayOnCalendar(date: date)
@@ -1352,10 +1312,8 @@ final class AppStore {
         await refreshPay()
     }
 
-    /// 删一次调班（两边一起删）：删替班日连还班日一起恢复；删还班日则替班日变回待还班。
     /// 同样等服务端回话再报成功。
     func cancelSwap(date: String) async throws {
-        // 先记下还班日：删完替班日，还班日那天也要一起恢复，事后就查不到了。
         let paybackDate = month?.day(for: date)?.paybackDate
         try await api.deleteOverride(date: date)
         await refreshDayOnCalendar(date: date)
@@ -1369,8 +1327,6 @@ final class AppStore {
     /// body 只有 {date, shift}，partner 不传）。服务端收到后 upsert 当天的覆盖记录，
     /// 排班和工资计算都按改后的班次算，改完计入当月总班数。
     /// 连班禁令由服务端最终裁定，失败原样显示中文错误；等服务端回话再报成功。
-    /// 不走 /api/v1/me/swap（那是调班/换班，带还班日概念），也不走本地手动排班
-    /// （那是本机逐日设定，不进服务器、不算工资）。
     func submitDayShift(date: String, shift: String) async throws {
         _ = try await api.postOverride(date: date, shift: shift, note: nil, partner: nil, partnerShift: nil)
         await refreshDayOnCalendar(date: date)
@@ -1402,10 +1358,8 @@ final class AppStore {
             days[i] = d
             m.days = days
             month = m
-            // 日历网格读 monthCache：只改 month 不写缓存，网格要等后台刷新才变（1.1.2 的 bug）。
             let comps = DateUtil.yearMonth(of: DateUtil.date(from: date) ?? Date())
             monthCache[monthCacheKey(team: viewTeam, year: comps.year, month: comps.month)] = m
-            // 1.1.5：取消请假也要让日历各页重拍快照（日历立刻变，不等后台刷新）。
             calendarVersion += 1
             leaves.removeAll { $0.date == date }
             leavesCache[payCacheKey(year: comps.year, month: comps.month)] = leaves
@@ -1439,9 +1393,7 @@ final class AppStore {
     /// 改当月录入数里的某一个字段（1.2.7 起每人改自己的）：
     /// 老爷改全局 config.pay.months；同事改自己账号的单月录入（服务端存 user.payMonths，不碰全局）。
     /// 本地先改掉当月录入数、立刻重算，后台再同步到服务端。
-    /// value 传 nil 表示清掉该覆盖值（恢复公式计算）。
     func updatePayMonthField(monthKey: String, field: PayRecordField, value: Double?) async {
-        // 先算出改完的那条记录（两边同一段 switch，只写一次）。
         func applying(_ rec: PayMonthRecord) -> PayMonthRecord {
             var r = rec
             switch field {
@@ -1490,7 +1442,6 @@ final class AppStore {
         }
     }
 
-    // MARK: - 今日预估与小组件
 
     /// 今日预估用的基本工资与补贴率（与 monthPay 同链）：生效表（当月）> 个人设置 > 全局 > 默认。
     /// 排班页今日卡片、当天详情、小组件快照共用。
@@ -1505,7 +1456,6 @@ final class AppStore {
     /// 某天预估用的全套输入（第 40 条）：基本工资/补贴率/日工资（与 monthPay 同链）
     /// + PayCalc.dayEstimateInputs 算好的当日分摊与加成。排班页今日卡片（传今天）、
     /// 当天详情（传那天）、小组件快照（传今天）共用。本地算不出当月工资
-    /// （缺全年天数或配置）时输入全 0——预估显示 ¥0.00，不崩；新口径没有只算工资的
     /// 退路（分摊要当月工资），等工资刷出来就正常了。
     func estimateInputs(for dateString: String) -> (baseSalary: Double, earlyRate: Double, midRate: Double, dailyRate: Double, inputs: PayCalc.DayEstimateInputs) {
         let date = DateUtil.date(from: dateString) ?? Date()
@@ -1521,7 +1471,6 @@ final class AppStore {
         return (base, global.earlyRate ?? 70, global.midRate ?? 30, base / 21.75, inputs)
     }
 
-    /// 今日预估用的全套输入（estimateInputs 传今天）。
     var todayEstimateInputs: (baseSalary: Double, earlyRate: Double, midRate: Double, dailyRate: Double, inputs: PayCalc.DayEstimateInputs) {
         estimateInputs(for: DateUtil.string(from: Date()))
     }
@@ -1530,43 +1479,23 @@ final class AppStore {
 
     /// 工资引导弹窗（第 30 条，2026-11-26）——已废弃（2026-11-27 10:28 老爷亲口定，
     /// 改成工资页空状态 + 单按钮进引导；自动弹窗不再弹）。
-    /// 旧触发：payAccess 从 false 翻成 true 时弹。现改为：工资页自己看 needsPaySetup，
-    /// 没填完就显示空状态 + 「填写工资设置」按钮（PayView），点进去走同一套 PayGuideView。
     /// 这里留空函数（调用点还在），避免两个入口同时出现；PayGuideView 本体留着给工资页复用，
-    /// completePayGuide / skipPayGuide 照常用（完成/跳过时记状态、关弹窗）。
     /// 公积金弹窗（第 47 条）不受影响，照常走 checkHousingFundPrompt。
-    private func checkPayGuide() {
-        // 空状态做法为准，不再自动弹引导。
-    }
-
+    
     /// 工资权限获批弹窗开关（1.3.2.017，老爷 2026-11-28 20:37 亲口令）：
     /// 管理员在后台给了工资权限，App 下次同步到时弹一次窗（MainTabView 的 alert）：
     /// 「您已获得工资计算权限，是否填写」，「去填写」进工资设置页，「以后再说」关掉。
-    /// 一次授权只弹一次（本地 lastPayAccess 记下已弹过该次授权；payAccess 再由
-    /// true 变 false 又变 true 时才再弹）。检测点在 user 刷新处（didSet），
     /// 不每进一次页面都弹；首次登录没记过的不弹（可能是注册时就有的权限）。
     var needsPayAccessGrantedAlert = false
     /// 「去填写」的落点（1.3.2.017）：MainTabView 的 alert 里置 true，
-    /// SettingsView 的 navigationDestination 推工资设置页；返回时自动清掉。
     var navigateToPaySettings = false
 
-    private func checkPayAccessGranted() {
-        guard let u = user, u.onboardingDone == true else { return }
-        let key = lastPayAccessKey
-        let hadAccess = UserDefaults.standard.object(forKey: key) as? Bool
-        let now = u.payAccess ?? true
-        UserDefaults.standard.set(now, forKey: key)
-        if hadAccess == false && now {
-            needsPayAccessGrantedAlert = true
-        }
-    }
-
+    
     /// 公积金弹窗（第 47 条，1.3.0.001）：公积金没填时，更新后首次打开 App 弹一次窗让用户填。
     /// 开关就是「公积金为空就弹」：内测版没填的弹，正式版出来没填的还会再弹一次。
     var needsHousingFundPrompt = false
     /// 本次启动里已经评过一次公积金弹窗（评过就不再评，免得后台同步又弹出来；
-    /// 下次启动重新评，没填的再弹，直到填了为止）。
-    @ObservationIgnored private var housingFundPromptEvaluatedThisSession = false
+    @ObservationIgnored private var hfPromptChecked = false
 
     /// 年度工资提醒（2026-12-01，老爷定）：五险每年 1 月、公积金每年 7 月各改一次基数，
     /// 只改一次参数；每年 2 月 18 日提醒更新养老保险、8 月 18 日提醒更新公积金、
@@ -1574,11 +1503,11 @@ final class AppStore {
     /// 只在日期后 30 天内弹，过了窗口当年这次就不再弹，等明年。
     /// 每年各弹一次：保存 / 以后再说 / 知道了都记当年年份（按用户记本机）。
     var needsPensionReminder = false
-    var needsHousingFundAnnualReminder = false
+    var needsHFAnnual = false
     var needsSocialBaseReminder = false
     /// 本次启动里已经评过一次年度提醒（评过就不再评，免得后台同步又弹出来；
     /// 下次启动重新评，到了日期、今年还没提醒过的再弹）。
-    @ObservationIgnored private var annualRemindersEvaluatedThisSession = false
+    @ObservationIgnored private var yearlyChecked = false
 
     private var pensionReminderYearKey: String { "paiban.pensionReminderYear." + Self.userKey(for: user) }
     private var housingFundReminderYearKey: String { "paiban.housingFundReminderYear." + Self.userKey(for: user) }
@@ -1598,15 +1527,15 @@ final class AppStore {
     }
 
     /// 年度提醒记今年已提醒：保存 / 以后再说 / 知道了都走这里，关开关、今年不再弹。
-    func markPensionReminderShown() {
+    func markPensionShown() {
         pensionReminderYear = Calendar.current.component(.year, from: Date())
         needsPensionReminder = false
     }
-    func markHousingFundAnnualReminderShown() {
+    func markHFAnnualShown() {
         housingFundReminderYear = Calendar.current.component(.year, from: Date())
-        needsHousingFundAnnualReminder = false
+        needsHFAnnual = false
     }
-    func markSocialBaseReminderShown() {
+    func markBaseShown() {
         socialBaseReminderYear = Calendar.current.component(.year, from: Date())
         needsSocialBaseReminder = false
     }
@@ -1631,7 +1560,6 @@ final class AppStore {
         get { UserDefaults.standard.bool(forKey: specialDeductionAskedKey) }
         set { UserDefaults.standard.set(newValue, forKey: specialDeductionAskedKey) }
     }
-    /// 专项扣除询问弹窗开关（PayView 第一次进工资页时触发，见 PayView）。
     var needsSpecialDeductionAsk = false
     /// 问过了：不管选有还是没有，都记问过、不再弹。
     func markSpecialDeductionAsked() {
@@ -1647,10 +1575,12 @@ final class AppStore {
     /// 改成工资页空状态后，引导只在用户点工资页按钮时才打开，不会和启动时
     /// 评的公积金弹窗撞上，不用再等它。）
     private func checkHousingFundPrompt() {
-        guard !housingFundPromptEvaluatedThisSession else { return }
+        guard !hfPromptChecked else { return }
         guard let u = user, u.onboardingDone == true else { return }
         guard u.payAccess ?? true else { return }
-        housingFundPromptEvaluatedThisSession = true
+        // 测试号 13356764087 的工资设置由婉儿在后台直接维护，公积金早已填好，不弹一次性的公积金填写窗。
+        guard u.username != "13356764087" else { return }
+        hfPromptChecked = true
         if u.paySettings?.housingFund == nil {
             needsHousingFundPrompt = true
         }
@@ -1666,10 +1596,10 @@ final class AppStore {
     /// 过了窗口当年这次就不再弹，等明年。不加窗口的话，新版 12 月第一次打开
     /// 会把三个提醒一次全弹出来。
     private func checkAnnualReminders() {
-        guard !annualRemindersEvaluatedThisSession else { return }
+        guard !yearlyChecked else { return }
         guard let u = user, u.onboardingDone == true else { return }
         guard u.payAccess ?? true else { return }
-        annualRemindersEvaluatedThisSession = true
+        yearlyChecked = true
         let now = Date()
         let cal = Calendar.current
         let year = cal.component(.year, from: now)
@@ -1685,7 +1615,7 @@ final class AppStore {
         }
         if housingFundInWindow && housingFundReminderYear != year
             && u.paySettings?.housingFund != nil {
-            needsHousingFundAnnualReminder = true
+            needsHFAnnual = true
         }
         if socialBaseInWindow && socialBaseReminderYear != year {
             needsSocialBaseReminder = true
@@ -1701,16 +1631,12 @@ final class AppStore {
         checkAnnualReminders()
     }
 
-    /// 工资引导点「以后再说」：这次不填了，但不记完成——工资页还是空状态，
-    /// 下次点开工资页还会看到「填写工资设置」按钮。PayGuideView 自己用 dismiss 关掉。
     func skipPayGuide() {
         checkHousingFundPrompt()
         checkAnnualReminders()
     }
 
-    /// 小组件深链：paiban://schedule 进排班页，paiban://pay 进工资页。
-    /// 没登录时先记下来，登录后进主界面再跳（MainTabView 的 .task 里应用）。
-    func handleDeepLink(_ url: URL) {
+    func openDeepLink(_ url: URL) {
         guard url.scheme == "paiban" else { return }
         let tab: Int?
         switch url.host {
@@ -1726,79 +1652,9 @@ final class AppStore {
         }
     }
 
-    /// 小组件快照：App 数据变了就写一份到 App Group 共享区，并通知小组件刷新。
-    /// 内容不变时不重复写（WidgetCenter 刷新有系统预算，别浪费）。
-    func publishWidgetSnapshot() {
-        guard isLoggedIn else { return }
-        let snap = buildWidgetSnapshot()
-        guard snap != lastPublishedSnapshot else { return }
-        lastPublishedSnapshot = snap
-        WidgetSnapshotStore.save(snap)
-        WidgetKinds.reloadTimelines()
-    }
-
-    /// 小组件快照：今天 + 本周 7 天 + 本月每天（带调班/请假）+ 本月工资 + 解析好的工资口径。
+    
     /// 本周从周日开头；本月天数优先用已加载的全年天数/当月数据，缺的按换班记录解析后的班组 + 8 天一轮基础班次补。
-    private func buildWidgetSnapshot() -> WidgetSnapshot {
-        let now = Date()
-        let todayString = DateUtil.string(from: now)
-        let ym = DateUtil.yearMonth(of: now)
-        let history = user?.teamHistory ?? []
-        let inputs = todayPayInputs
-        // 某天的数据：优先全年天数/当月数据（带调班请假），没有就按班组 + 8 天一轮基础班次算。
-        func dayFor(_ date: Date) -> WidgetSnapshot.Day {
-            let ds = DateUtil.string(from: date)
-            let y = DateUtil.yearMonth(of: date).year
-            if let d = yearDaysCache[String(y)]?.first(where: { $0.date == ds }) {
-                return WidgetSnapshot.Day(date: ds, shift: d.shift, onLeave: d.onLeave == true, leaveType: d.leaveType, isToday: ds == todayString)
-            }
-            if let d = month?.day(for: ds) {
-                return WidgetSnapshot.Day(date: ds, shift: d.shift, onLeave: d.onLeave == true, leaveType: d.leaveType, isToday: ds == todayString)
-            }
-            let team = ScheduleCalculator.teamForDate(ds, history: history, fallbackTeam: myTeam)
-            let base = ScheduleCalculator.baseShift(team: team, date: date, rotation: rotation)
-            return WidgetSnapshot.Day(date: ds, shift: base, onLeave: false, leaveType: nil, isToday: ds == todayString)
-        }
-        // 本周（周日开头）。
-        let weekday = DateUtil.calendar.component(.weekday, from: now) - 1 // 0=周日
-        let weekStart = DateUtil.addingDays(now, -weekday)
-        let week = (0..<7).map { dayFor(DateUtil.addingDays(weekStart, $0)) }
-        // 本月每天。
-        let dim = DateUtil.daysInMonth(year: ym.year, month: ym.month)
-        var monthDays: [WidgetSnapshot.Day] = []
-        for d in 1...dim {
-            if let date = DateUtil.calendar.date(from: DateComponents(year: ym.year, month: ym.month, day: d)) {
-                monthDays.append(dayFor(date))
-            }
-        }
-        // 本月工资（本地算好的那份）。没工资权限不放工资数（第 29 条补充规矩：钱跟着 payAccess 走）。
-        let hasPayAccess = payAccess
-        let payMonth = hasPayAccess ? payFor(year: ym.year, month: ym.month) : nil
-        let pay = payMonth.map { WidgetSnapshot.Pay(year: ym.year, month: ym.month, salarySubtotal: $0.salarySubtotal, salaryNet: $0.salaryNet, bonusAfterTax: $0.bonusAfterTax, grandTotal: $0.grandTotal, bonusTotal: $0.bonusTotal, incomeTax: $0.incomeTax, attendance: $0.attendance, tripleDays: $0.tripleDays, overtimeDays: $0.overtimeDays) }
-        // 今日预估输入（第 40 条）：当日分摊与加成（dayEstimateInputs 算好的整份）；
-        // 没权限时归 0（小组件不显示钱）。
-        let estInputs = estimateInputs(for: todayString)
-        return WidgetSnapshot(
-            savedAt: now,
-            displayName: user?.displayName ?? user?.username,
-            team: myTeam,
-            teamHistory: history,
-            today: dayFor(now),
-            week: week,
-            monthDays: monthDays,
-            monthYear: ym.year,
-            month: ym.month,
-            pay: pay,
-            baseSalary: inputs.baseSalary,
-            earlyRate: inputs.earlyRate,
-            midRate: inputs.midRate,
-            mealRate: inputs.mealRate,
-            payAccess: hasPayAccess,
-            todayInputs: hasPayAccess ? estInputs.inputs : PayCalc.DayEstimateInputs()
-        )
-    }
-
-    /// 保存资料：引导流程与设置页共用（team / paySettings / onboardingDone / displayName 只传给定的字段）。
+    
     /// 注意：PUT /me/profile 只回 profile 字段（team / teamHistory / paySettings / onboardingDone / displayName），
     /// 没有 username / id / role；直接整包替换会把账号名丢成 nil（设置页账号显示“—”就是这么来的）。
     /// 这里合并：保留原有身份字段，只更新 profile 字段。
@@ -1826,8 +1682,6 @@ final class AppStore {
         persistCache()
     }
 
-    /// 保存倒班设置（方式 / 班次 / 基准日 / 班组名 / 手动逐日班次）。
-    /// 切方式时调用方先弹提示（切换后现有调班/请假记录按新循环重算，只重算基础轮次、不删记录）。
     func saveRotation(_ newRotation: RotationSetting) async throws {
         try await saveProfile(team: newRotation.team, rotation: newRotation)
         // 基础轮次变了：本地月缓存失效，重新拉当月（服务端按新方式算）。
@@ -1847,7 +1701,6 @@ final class AppStore {
         }
     }
 
-    /// 手动模式：设某天的班次（shift = 班次名，如日班/中班/早班/白班/夜班/休息，
     /// 或自定义班次码 X1…）。名字按 RotationModes.shiftCode 转码；自定义码直接存。
     func setManualShift(date: String, shift: String) async throws {
         var r = rotation
@@ -1870,7 +1723,6 @@ final class AppStore {
         try await saveRotation(r)
     }
 
-    /// 手动排班页：加一个自定义班次（名字 + 颜色），返回新码（X1/X2…）。
     func addCustomShift(name: String, colorHex: String) async throws -> String {
         var r = rotation
         var n = 1
@@ -1881,7 +1733,6 @@ final class AppStore {
         return code
     }
 
-    /// 按日期取某天（周视图用）：先找月缓存（含调班/请假），没有就本地按轮次算一条。
     func dayFor(dateString: String) -> DaySchedule? {
         guard let date = DateUtil.date(from: dateString) else { return nil }
         let ym = DateUtil.yearMonth(of: date)
@@ -1893,7 +1744,6 @@ final class AppStore {
                            weekday: DateUtil.calendar.component(.weekday, from: date) - 1)
     }
 
-    /// 某天的实际班次（基础轮次 + 调班/请假后的结果；双班返回第一个班次）。
     /// 推送提醒用：只关心当天第一个班次几点开始。
     func shiftForDate(_ dateString: String, team: String, rotation: RotationSetting) -> String {
         guard let date = DateUtil.date(from: dateString) else { return "休息" }
@@ -1911,7 +1761,6 @@ final class AppStore {
     // MARK: 节假日（1.2.7.001，第 23 条）
 
     /// 拉取某年节假日（服务端缓存；失败时用内置表兜底，不报错）。
-    /// 返回该年的节假日字典（key 日期）。
     func refreshHolidays(year: Int) async -> [String: HolidayDay] {
         do {
             let resp = try await api.fetchHolidays(year: year)
@@ -1948,29 +1797,7 @@ final class AppStore {
     }
 
     /// 启动时检查节假日更新：服务端 version 回的 holidaysUpdatedAt 变了就拉取新数据并刷新日历。
-    /// 只刷新节假日标注，不动排班数据。失败静默（用内置表顶着）。
-    func checkHolidaysUpdate() async {
-        do {
-            let info = try await api.fetchVersion(channel: UpdateChecker.channel)
-            if let serverUpdatedAt = info.holidaysUpdatedAt,
-               serverUpdatedAt != holidaysUpdatedAt {
-                holidaysUpdatedAt = serverUpdatedAt
-                let year = info.holidaysYear?.first ?? DateUtil.yearMonth(of: Date()).year
-                _ = await refreshHolidays(year: year)
-                return
-            }
-            // 服务端没给时间戳（老版本）或没变：只保证当年数据在本地。
-            let year = DateUtil.yearMonth(of: Date()).year
-            if holidays[DateUtil.string(from: Date())] == nil {
-                _ = await refreshHolidays(year: year)
-            }
-        } catch { return }
-        // 12 月进入 1 月时自动拉下一年。
-        if DateUtil.yearMonth(of: Date()).month == 12 {
-            _ = await refreshHolidays(year: DateUtil.yearMonth(of: Date()).year + 1)
-        }
-    }
-
+    
     /// 某天的节假日（服务端数据优先，没有用内置表）。
     func holiday(for dateString: String) -> HolidayDay? {
         if let h = holidays[dateString] { return h }
@@ -1982,7 +1809,6 @@ final class AppStore {
 
     // MARK: 共享班表（1.2.7.001，第 24 条）
 
-    /// 拉取共享列表（我分享的 + 同事分享给我的）。
     func fetchShares() async {
         do {
             let resp = try await api.fetchShares()
@@ -1993,26 +1819,22 @@ final class AppStore {
         }
     }
 
-    /// 分享我的基础日历给同事（对方账号名/手机号 + 可选备注）。
     func shareSchedule(toUsername: String, note: String? = nil) async throws -> ScheduleShare {
         let share = try await api.shareSchedule(toUsername: toUsername, note: note)
         await fetchShares()
         return share
     }
 
-    /// 撤销我发出的分享（或拒收发给我的）。
     func deleteShare(id: String) async throws {
         try await api.deleteShare(id: id)
         await fetchShares()
     }
 
-    /// 分享人基础轮次变了，更新快照。
     func refreshShare(id: String) async throws {
         _ = try await api.refreshShare(id: id)
         await fetchShares()
     }
 
-    /// 设置页显示的名字：优先显示名（displayName，自己改的），没有显示名显示账号名；
     /// 万一缓存里是旧的缺名字版本，用 Keychain 里登录时存的账号名兜底。
     /// 注意：显示名只是显示，登录用的账号名（username）不动。
     var displayUsername: String {
@@ -2034,7 +1856,6 @@ final class AppStore {
         return history
     }
 
-    // MARK: 月份切换
 
     /// 同步把当前月的缓存换到界面上（标题和网格不错位），再后台静默刷新。
     /// 调班/请假/加班先读本地缓存立刻显示，没缓存就清空（绝不留上个月的记录）；
@@ -2045,7 +1866,6 @@ final class AppStore {
         swaps = swapsCache[mk] ?? []
         leaves = leavesCache[mk] ?? []
         overtime = overtimeCache[mk] ?? []
-        // 网格走 monthFor：有真数据用真数据，没有本地算顶上（只算一次，记缓存里）。
         month = monthFor(year: ym.year, month: ym.month)
     }
 
@@ -2073,11 +1893,10 @@ final class AppStore {
         Task { await refreshMonth() }
     }
 
-    /// 手动切换服务器地址后重连并刷新。
     func switchServer(to baseURL: String) async {
         ServerConfig.manualOverride = baseURL
         api.baseURL = baseURL
-        api.serverKind = ServerConfig.kind(for: baseURL)
+        api.serverKind = baseURL == ServerConfig.cloudBaseURL ? .cloud : baseURL == ServerConfig.nasTunnelBaseURL ? .nasTunnel : .manual
         serverBaseURL = baseURL
         serverKind = api.serverKind
         serverReachable = await ServerConfig.probe(baseURL: baseURL)
@@ -2091,21 +1910,16 @@ final class AppStore {
         await startup()
     }
 
-    // MARK: App 内更新提示
 
     /// 启动后（服务器连通时）调一次版本清单；有新版就 pendingUpdate，界面弹提示。
-    /// 检查失败静默，不弹错。
     /// 1.3.0.012：只在「确实没新版」时清 pendingUpdate；查失败（没网、服务器不通）
     /// 时保留已有的 pendingUpdate——切回前台时一次瞬断不能把排队等着弹的提示吞了。
     /// （之前是直接拿检查结果覆盖 pendingUpdate，查失败返回 nil 就把弹窗清了。）
     /// 1.3.0.014：012 在老爷 012 上还是没弹（手动装的 013）。代码 + 线上实测核过：
     /// 012 包里的修法在（二进制含「查更新」日志串）、版本号对（1.3.0.012 / build 46）、
     /// 服务端公开回包里有 beta.ios=1.3.0.013、触发点（冷启动 + 切回前台）都在——
-    /// 逻辑本身没毛病，漏在触发时机：开头这行 guard（serverReachable 或 baseURL）
     /// 会在启动那一下解析服务器还没赶上时直接静默 return，之后再也没人重新解析
     /// 服务器、也没人重试检查，App 用着缓存好好的，弹窗就这么漏了。这次改成：
-    /// baseURL 还是空就先现解析一次服务器（解析到了再查），再加 ContentView 里
-    /// 主界面稳了 2 秒后的那次重查，双保险。
     func checkForUpdateAfterLaunch() async {
         if api.baseURL == nil {
             let reachable = await api.resolveServer()
@@ -2114,7 +1928,8 @@ final class AppStore {
             serverKind = api.serverKind
         }
         guard serverReachable || api.baseURL != nil else { return }
-        switch await UpdateChecker.checkAfterLaunch(api: api, isBetaTester: user?.isBetaTester) {
+        // 老爷账号（18765766628）永远是内测人员：服务端本来就把 owner 当测试员，匿名回包才可能误推正式版；这里兜底，凭证丢了也不把他推到正式线。
+        switch await UpdateChecker.checkAfterLaunch(api: api, isBetaTester: user?.username == "18765766628" ? true : user?.isBetaTester) {
         case .updateAvailable(let info):
             pendingUpdate = info
         case .upToDate:
@@ -2126,7 +1941,7 @@ final class AppStore {
 
     /// 切渠道后立刻按新渠道查一次（1.2.7.002）：版本不一样就推出来（哪怕数字上更低），
     /// 只有版本完全一样才说已是最新版本。
-    func checkForUpdateAfterChannelSwitch(channel: String) async {
+    func recheckAfterSwitch(channel: String) async {
         guard serverReachable || api.baseURL != nil else {
             updateNotice = "现在连不上服务器，稍后再试"
             return
@@ -2151,7 +1966,7 @@ final class AppStore {
             updateNotice = "现在连不上服务器，稍后再试"
             return
         }
-        switch await UpdateChecker.checkManually(api: api, isBetaTester: user?.isBetaTester) {
+        switch await UpdateChecker.checkManually(api: api, isBetaTester: user?.username == "18765766628" ? true : user?.isBetaTester) {
         case .updateAvailable(let info):
             pendingUpdate = info
         case .upToDate:

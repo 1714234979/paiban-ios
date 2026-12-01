@@ -4,7 +4,6 @@ import StoreKit
 import WidgetKit
 
 /// 设置页（1.3.2.013：按普通用户视图重排）：标准分组列表，分组 1 账号卡片置顶，
-/// 分组 2 排班与工资，分组 3 显示与组件，分组 4 帮助与关于；全页图标统一单色深炭灰。
 /// 管理员的东西收进底部「开发者选项」单行（仅管理员可见），点进子页才是管理后台、
 /// 服务器线路、更新通道；普通用户看不到渠道切换。
 struct SettingsView: View {
@@ -20,13 +19,11 @@ struct SettingsView: View {
     @State private var isRefreshingHolidays = false
     @State private var holidayRefreshNote: String?
 
-    /// 账号与安全入口的副标题：昵称 · 手机号（脱敏，未绑就写未绑定）。
     private var accountSubtitle: String {
         let phone = PhoneUtil.masked(store.user?.phone) ?? "未绑定手机号"
         return "\(store.displayUsername) · \(phone)"
     }
 
-    /// 工资设置入口的副标题：基本工资 · 系数。
     private var paySubtitle: String {
         let settings = store.user?.paySettings
         let base = settings?.baseSalary.map { PayCalc.jsNum($0) } ?? "2420"
@@ -36,7 +33,6 @@ struct SettingsView: View {
 
     var body: some View {
         List {
-            // 分组 1：账号卡片（无组标题，置顶）。
             Section {
                 NavigationLink {
                     AccountSecurityView().toolbar(.hidden, for: .tabBar)
@@ -53,7 +49,6 @@ struct SettingsView: View {
                 }
             }
 
-            // 分组 2：排班与工资。
             Section {
                 // 倒班与班次（只读的「班次设置」已合并进这页顶部卡片，不再单列一行）。
                 NavigationLink {
@@ -62,7 +57,6 @@ struct SettingsView: View {
                     settingsRow(icon: "calendar.badge.clock", title: "倒班与班次", subtitle: rotationSubtitle)
                 }
 
-                // 更换班组。
                 NavigationLink {
                     TeamChangeView().toolbar(.hidden, for: .tabBar)
                 } label: {
@@ -90,9 +84,7 @@ struct SettingsView: View {
                 Text("排班与工资")
             }
 
-            // 分组 3：显示与组件。
             Section("显示与组件") {
-                // 外观：点开菜单选跟随系统 / 浅色 / 深色；说明文字已删（系统常识不写）。
                 HStack(spacing: 12) {
                     settingsIcon("circle.lefthalf.filled")
                     Text("外观")
@@ -105,21 +97,18 @@ struct SettingsView: View {
                     .pickerStyle(.menu)
                 }
 
-                // 日历显示。
                 NavigationLink {
                     CalendarDisplaySettingsView().toolbar(.hidden, for: .tabBar)
                 } label: {
                     settingsRow(icon: "calendar", title: "日历显示", subtitle: displaySubtitle)
                 }
 
-                // 桌面与锁屏小组件。
                 NavigationLink {
                     WidgetsView().toolbar(.hidden, for: .tabBar)
                 } label: {
                     settingsRow(icon: "square.grid.2x2", title: "桌面与锁屏小组件", subtitle: "\(store.payAccess ? 7 : 5) 款组件 · 支持桌面与锁屏")
                 }
 
-                // 节假日数据：右侧轻量「更新」文字按钮，点后转圈。
                 HStack(spacing: 12) {
                     settingsIcon("calendar.circle")
                     VStack(alignment: .leading, spacing: 2) {
@@ -133,15 +122,28 @@ struct SettingsView: View {
                         ProgressView()
                             .controlSize(.small)
                     } else {
-                        Button("更新") {
-                            Task { await refreshHolidaysNow() }
+Task {
+                            isRefreshingHolidays = true
+                                    defer { isRefreshingHolidays = false }
+                                    let year = DateUtil.yearMonth(of: Date()).year
+                                    do {
+                                        _ = try await store.forceRefreshHolidays(year: year)
+                                        _ = try await store.forceRefreshHolidays(year: year + 1)
+                                        holidayRefreshNote = "已更新到 \(year)、\(year + 1) 年节假日"
+                                    } catch {
+                                        holidayRefreshNote = "没连上节假日接口，先用内置表顶着"
+                                    }
+                                    let note = holidayRefreshNote
+                                    Task {
+                                        try? await Task.sleep(nanoseconds: 2_500_000_000)
+                                        if holidayRefreshNote == note { holidayRefreshNote = nil }
+                                    }
                         }
                         .font(.subheadline)
                     }
                 }
             }
 
-            // 分组 4：帮助与关于。
             Section("帮助与关于") {
                 // 使用帮助（从「关于」二级页提至一级，方便新用户查找）。
                 NavigationLink {
@@ -150,7 +152,6 @@ struct SettingsView: View {
                     settingsRow(icon: "questionmark.circle", title: "使用帮助")
                 }
 
-                // 新手引导。
                 NavigationLink {
                     OnboardingView().toolbar(.hidden, for: .tabBar)
                 } label: {
@@ -171,21 +172,13 @@ struct SettingsView: View {
 
                 // 给个好评（1.3.2.019 先隐藏：没上商店，SKStoreReviewController 点了没用；
                 // 等上架了再放出来。requestReview() 函数本身保留，别删）。
-                // Button {
-                //     requestReview()
-                // } label: {
-                //     HStack(spacing: 12) {
-                //         settingsIcon("star")
-                //         Text("给个好评")
-                //         Spacer()
-                //     }
-                // }
-                // .foregroundColor(.primary)
 
                 // 检查更新：右侧浅灰当前版号；有新版时前面多一个小红点。
                 // 正式/内测切换栏普通用户不再显示，收进底部的「开发者选项」。
-                Button {
-                    Task { await manualUpdateCheck() }
+Task {
+                    isCheckingUpdate = true
+                            defer { isCheckingUpdate = false }
+                            await store.checkForUpdateManually()
                 } label: {
                     HStack(spacing: 12) {
                         settingsIcon("arrow.down.circle")
@@ -227,21 +220,17 @@ struct SettingsView: View {
             }
         }
         // 底部安全留白（1.3.2.013）：列表滑到底时，最后一行「关于排班空间」完整露在
-        // 液态玻璃 TabBar 上方，不被底栏压住。
         .safeAreaInset(edge: .bottom, spacing: 0) {
             Color.clear.frame(height: 20)
         }
         .modifier(AlwaysVisibleScrollIndicator())
         // 工资权限获批弹窗的「去填写」落点（1.3.2.017）：MainTabView 的 alert 里
-        // 置 store.navigateToPaySettings = true，这里推工资设置页；返回时自动清掉。
         .navigationDestination(isPresented: Bindable(store).navigateToPaySettings) {
             PaySettingsView().toolbar(.hidden, for: .tabBar)
         }
         .navigationTitle("设置")
         .navigationBarTitleDisplayMode(.inline)
         // 导航栏毛玻璃隔离（2026-11-28，和排班页同一毛病）：向上滚时卡片文字透过导航栏、
-        // 和「设置」标题打架；设置页之前没写 toolbarBackground，走系统默认就是 .automatic，
-        // 这里显式写出来，和排班页/工资页保持一致。
         .toolbarBackground(.automatic, for: .navigationBar)
         .alert("检查更新", isPresented: updateNoticeBinding) {
             Button("知道了", role: .cancel) {
@@ -280,8 +269,6 @@ struct SettingsView: View {
 
     // MARK: 设置行样式（1.3.2.013）
 
-    /// 行图标：全页统一单色深炭灰（.primary），18–20pt、常规字重，
-    /// 和日历页顶部黑卡、液态玻璃的克制调性一致。
     private func settingsIcon(_ name: String) -> some View {
         Image(systemName: name)
             .font(.system(size: 19, weight: .regular))
@@ -289,7 +276,6 @@ struct SettingsView: View {
             .frame(width: 24, alignment: .center)
     }
 
-    /// 标准入口行：图标 + 标题 + 可选副标题（单行精炼）。
     private func settingsRow(icon: String, title: String, subtitle: String? = nil) -> some View {
         HStack(spacing: 12) {
             settingsIcon(icon)
@@ -321,7 +307,6 @@ struct SettingsView: View {
         return "\(pretty) · \(r.teamName(for: r.team))班"
     }
 
-    /// 日历显示入口副标题：开着的选项（周一首日不列，只列法定节假日 · 农历 · 上下月）。
     private var displaySubtitle: String {
         let d = store.calendarDisplay
         var parts: [String] = []
@@ -331,8 +316,6 @@ struct SettingsView: View {
         return parts.isEmpty ? "全部关闭" : parts.joined(separator: " · ")
     }
 
-    /// 节假日入口副标题：只到日期（更新频率是年度级，精确到分秒显得噪杂）。
-    /// 手动点「更新」后的短暂状态（成功/失败）优先显示，2.5 秒后恢复成日期。
     private var holidaySubtitle: String {
         if let note = holidayRefreshNote { return note }
         if let updatedAt = store.holidaysUpdatedAt, !updatedAt.isEmpty {
@@ -366,25 +349,7 @@ struct SettingsView: View {
 
 
     /// 手动刷新节假日（当年 + 下一年）：走真刷新接口，成功/失败都在副标题给一句实话，2.5 秒后恢复成日期。
-    private func refreshHolidaysNow() async {
-        isRefreshingHolidays = true
-        defer { isRefreshingHolidays = false }
-        let year = DateUtil.yearMonth(of: Date()).year
-        do {
-            _ = try await store.forceRefreshHolidays(year: year)
-            _ = try await store.forceRefreshHolidays(year: year + 1)
-            holidayRefreshNote = "已更新到 \(year)、\(year + 1) 年节假日"
-        } catch {
-            holidayRefreshNote = "没连上节假日接口，先用内置表顶着"
-        }
-        let note = holidayRefreshNote
-        Task {
-            try? await Task.sleep(nanoseconds: 2_500_000_000)
-            if holidayRefreshNote == note { holidayRefreshNote = nil }
-        }
-    }
-
-    /// 给个好评：标准系统评分弹窗。
+    
     private func requestReview() {
         if let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene {
             SKStoreReviewController.requestReview(in: scene)
@@ -400,23 +365,14 @@ struct SettingsView: View {
         )
     }
 
-    // MARK: 检查更新
 
     /// 手动查更新（1.2.7.003 修：Task 标 @MainActor，
     /// 否则 isCheckingUpdate 的转圈在后台线程改了也不显示）。
     @MainActor
-    private func manualUpdateCheck() async {
-        isCheckingUpdate = true
-        defer { isCheckingUpdate = false }
-        await store.checkForUpdateManually()
     }
-}
 
-// MARK: - 设置二级页面（1.1.3）
 
 /// 姓氏首字头像（1.3.2.020，老爷 22:47 发头像制作截图定稿）：圆形、灰色渐变底
-/// （上浅下深）、姓氏首字白色粗体居中放大。所有人统一这个样式，不随机、不按人变色。
-/// 账号与安全页顶部与设置页「账号与安全」入口共用。
 private struct SurnameAvatarView: View {
     let name: String
     let size: CGFloat
@@ -443,7 +399,6 @@ private struct SurnameAvatarView: View {
     }
 }
 
-/// 账号与安全（二级页面）：昵称、登录账号、班组、手机号（绑定/更换）、
 /// 账号与安全（1.3.2.018 按微信/支付宝改）：信息行本身可点进编辑（昵称/密码/手机号行），
 /// 退出登录与注销账号并到底部一组；退出只清登录状态，离线缓存保留。
 struct AccountSecurityView: View {
@@ -465,7 +420,6 @@ struct AccountSecurityView: View {
         Form {
             // 头像区（1.3.3，老爷 2026-11-28 23:34 亲口令，图一参考）：头像居中放
             // 顶部，下面居中放打码手机号；名字删掉（只在「个人信息」昵称行里留
-            // 着）。头像还是灰渐变圆 + 白色粗体姓，80pt（图一那个约 180pt 太大，不用）。
             Section {
                 VStack(spacing: 10) {
                     SurnameAvatarView(name: store.displayUsername, size: 80)
@@ -591,8 +545,15 @@ struct AccountSecurityView: View {
         }
         .alert("确认注销吗？", isPresented: $showCancelConfirm) {
             Button("取消", role: .cancel) { }
-            Button("确认注销", role: .destructive) {
-                Task { await doCancelAccount() }
+Task {
+                cancelError = nil
+                        cancelling = true
+                        defer { cancelling = false }
+                        do {
+                            _ = try await store.cancelAccount()
+                        } catch {
+                            cancelError = (error as? APIError)?.message ?? error.localizedDescription
+                        }
             }
         } message: {
             Text("注销后立即退出登录。30 天后全部数据删除，且无法恢复。")
@@ -621,17 +582,7 @@ struct AccountSecurityView: View {
 
     /// 注销账号：调服务端注销接口，成功后 Store 清登录态、回登录页；
     /// 失败（如服务端还没接这个接口）留在本页显示中文错误，不退出。
-    private func doCancelAccount() async {
-        cancelError = nil
-        cancelling = true
-        defer { cancelling = false }
-        do {
-            _ = try await store.cancelAccount()
-        } catch {
-            cancelError = (error as? APIError)?.message ?? error.localizedDescription
-        }
     }
-}
 
 /// 工资设置（二级页面）：基本工资、奖金系数、养老月扣（反推缴费基数）、
 /// 岗位、水电费、科室绩效奖金。保存走服务端接口，立即落盘，管理端即是最新。
@@ -647,7 +598,6 @@ struct PaySettingsView: View {
     @State private var education = "其他"
     // 1.3.2.018（老爷 2026-11-28 21:23/21:25 亲口令）：数值默认改空白，让用户自己输；
     // 缺员补贴期限改 1 年（开始当天、结束一年后，不再是 3 个月）；
-    // 首次工资默认改非首次（不是，之前拿过）。
     // 1.3.3.006（老爷 2026-11-29 亲口令）：水电费默认 0、缺员补贴金额默认 0、
     // 科室绩效奖金默认 4000（跟公式兜底 4000 对得上）；其余数值仍空白。
     @State private var shortageAmountText = "0"
@@ -782,13 +732,9 @@ struct PaySettingsView: View {
                     }
                     Spacer()
                     // 38 条：这行太挤（入职时间 + 年份 Picker + 年 + 月份 Picker + 月），
-                    // 年份的值被压到只剩两位数宽、折成「20」/「18」两行。Picker 的「年份」/
-                    // 「月份」标签和后面的「年」/「月」重复，藏掉标签、只留值（2018 年 10 月），
-                    // 再加 fixedSize 让按钮按理想宽度显示、不参与压缩，年份就横着一行了。
                     Picker("年份", selection: $hireYear) {
                         ForEach(1990...Calendar.current.component(.year, from: Date()), id: \.self) { y in
                             // 36 条：Text("\(y)") 是 LocalizedStringKey，整数按本地格式分组，
-                            // 2018 会显示成 2,018；verbatim 才拼纯数字。
                             Text(verbatim: "\(y)").tag(y)
                         }
                     }
@@ -880,7 +826,6 @@ struct PaySettingsView: View {
                 }
                 // 缺员补贴期限（1.3.2.018，老爷 2026-11-28 21:25 亲口定）：开始/结束两个日期
                 // UI 改成一样宽——日期字数不同（11月两位数、2月一位数）会让默认的紧凑
-                // DatePicker 一宽一窄；这里把日期按钮定宽 150pt，两边一样宽。
                 // 期限默认 1 年（开始当天、结束一年后）。
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
@@ -922,8 +867,75 @@ struct PaySettingsView: View {
                             .foregroundColor(.secondary)
                     }
                 }
-                Button {
-                    Task { await savePaySettings() }
+Task {
+                    saveMessage = nil
+                            isSavingPay = true
+                            defer { isSavingPay = false }
+                            var settings: [String: Any] = [:]
+                            if let value = Double(baseSalaryText) { settings["baseSalary"] = value }
+                            if let value = Double(bonusCoefText) { settings["bonusCoef"] = value }
+                            if let base = derivedBase { settings["contributionBase"] = base }
+                            // 公积金（1.3.0.001，第 47 条）：填了就用填的数；空着 = 清掉（没填按 0 算）。
+                            let trimmedHF = housingFundText.trimmingCharacters(in: .whitespaces)
+                            if trimmedHF.isEmpty {
+                                if store.user?.paySettings?.housingFund != nil { settings["housingFund"] = NSNull() }
+                            } else if let value = Double(trimmedHF) {
+                                guard value >= 0, value <= 10000 else {
+                                    saveMessage = "公积金要在 0–10000 之间"
+                                    return
+                                }
+                                settings["housingFund"] = value
+                            }
+                            settings["position"] = position
+                            settings["education"] = education
+                            // 入职时间（只到月份）+ 剩余年休假天数（1.2.6）：整数 0–365，超出不保存并提示。
+                            settings["hireYear"] = hireYear
+                            settings["hireMonth"] = hireMonth
+                            settings["firstEmploymentInYear"] = firstEmploymentInYear
+                            if let value = Int(annualLeaveText.trimmingCharacters(in: .whitespaces)) {
+                                guard value >= 0, value <= 365 else {
+                                    saveMessage = "剩余年休假天数要在 0–365 之间"
+                                    return
+                                }
+                                settings["annualLeaveRemaining"] = value
+                            }
+                            if let value = Double(utilitiesText) { settings["utilities"] = value }
+                            if let value = Double(shortageAmountText) {
+                                guard value >= 0, value <= 10000 else {
+                                    saveMessage = "缺员补贴金额要在 0–10000 之间"
+                                    return
+                                }
+                                if value > 0 {
+                                    guard shortageEndDate >= shortageStartDate else {
+                                        saveMessage = "缺员补贴结束日期不能早于开始日期"
+                                        return
+                                    }
+                                    settings["shortageSubsidy"] = [
+                                        "amount": value,
+                                        "startDate": DateUtil.string(from: shortageStartDate),
+                                        "endDate": DateUtil.string(from: shortageEndDate),
+                                    ]
+                                } else {
+                                    settings["shortageSubsidy"] = ["amount": 0]
+                                }
+                            }
+                            if let value = Double(deptPerfText) {
+                                guard value >= 0, value <= 10000 else {
+                                    saveMessage = "科室绩效奖金要在 0–10000 之间"
+                                    return
+                                }
+                                settings["deptPerf"] = value
+                            }
+                            do {
+                                try await store.saveProfile(paySettings: settings)
+                                // 1.3.2.005（方案 §6 车间噪音环境）：工资设置保存成功，轻震一下确认。
+                                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                saveMessage = "已保存，下个月的工资按新设置算"
+                                // 1.3.3.006：保存后清掉旧缓存、按新设置重算当月，后台预热前后 5 年。
+                                await store.refreshPay()
+                            } catch {
+                                saveMessage = (error as? APIError)?.message ?? error.localizedDescription
+                            }
                 } label: {
                     if isSavingPay {
                         ProgressView()
@@ -959,7 +971,6 @@ struct PaySettingsView: View {
         // 就留空、让用户自己输，不再预填 2420 / 1.0 / 475.04 / 0 / 4000 / 5 这些数；
         // 入职时间默认当天（当年当月，往前翻着改）；首次工资默认非首次。
         // 1.3.3.006（老爷 2026-11-29 亲口令）：水电费、缺员补贴金额、科室绩效奖金
-        // 改回默认 0 / 0 / 4000；其余仍空白。只改没存过值时的默认显示，存过的数照旧。
         baseSalaryText = settings?.baseSalary.map { moneyText($0) } ?? ""
         bonusCoefText = settings?.bonusCoef.map { String(format: "%.1f", $0) } ?? ""
         // 养老月扣框里显示的是“基数 × 8%”；没填过缴费基数就留空，不按全局默认基数 5938 预填。
@@ -994,88 +1005,13 @@ struct PaySettingsView: View {
         return monthly > 0 ? "每月扣 \(MoneyUtil.money(monthly))" : "未填写"
     }
 
-    private func savePaySettings() async {
-        saveMessage = nil
-        isSavingPay = true
-        defer { isSavingPay = false }
-        var settings: [String: Any] = [:]
-        if let value = Double(baseSalaryText) { settings["baseSalary"] = value }
-        if let value = Double(bonusCoefText) { settings["bonusCoef"] = value }
-        if let base = derivedBase { settings["contributionBase"] = base }
-        // 公积金（1.3.0.001，第 47 条）：填了就用填的数；空着 = 清掉（没填按 0 算）。
-        // 0–10000，超出不保存并提示。
-        let trimmedHF = housingFundText.trimmingCharacters(in: .whitespaces)
-        if trimmedHF.isEmpty {
-            if store.user?.paySettings?.housingFund != nil { settings["housingFund"] = NSNull() }
-        } else if let value = Double(trimmedHF) {
-            guard value >= 0, value <= 10000 else {
-                saveMessage = "公积金要在 0–10000 之间"
-                return
-            }
-            settings["housingFund"] = value
-        }
-        settings["position"] = position
-        settings["education"] = education
-        // 入职时间（只到月份）+ 剩余年休假天数（1.2.6）：整数 0–365，超出不保存并提示。
-        settings["hireYear"] = hireYear
-        settings["hireMonth"] = hireMonth
-        settings["firstEmploymentInYear"] = firstEmploymentInYear
-        if let value = Int(annualLeaveText.trimmingCharacters(in: .whitespaces)) {
-            guard value >= 0, value <= 365 else {
-                saveMessage = "剩余年休假天数要在 0–365 之间"
-                return
-            }
-            settings["annualLeaveRemaining"] = value
-        }
-        if let value = Double(utilitiesText) { settings["utilities"] = value }
-        // 缺员补贴：金额 0–10000；金额大于 0 才需要期限，结束日期不能早于开始日期。
-        if let value = Double(shortageAmountText) {
-            guard value >= 0, value <= 10000 else {
-                saveMessage = "缺员补贴金额要在 0–10000 之间"
-                return
-            }
-            if value > 0 {
-                guard shortageEndDate >= shortageStartDate else {
-                    saveMessage = "缺员补贴结束日期不能早于开始日期"
-                    return
-                }
-                settings["shortageSubsidy"] = [
-                    "amount": value,
-                    "startDate": DateUtil.string(from: shortageStartDate),
-                    "endDate": DateUtil.string(from: shortageEndDate),
-                ]
-            } else {
-                settings["shortageSubsidy"] = ["amount": 0]
-            }
-        }
-        // 默认科室绩效奖金：0–10000，超出不保存并提示。
-        if let value = Double(deptPerfText) {
-            guard value >= 0, value <= 10000 else {
-                saveMessage = "科室绩效奖金要在 0–10000 之间"
-                return
-            }
-            settings["deptPerf"] = value
-        }
-        do {
-            try await store.saveProfile(paySettings: settings)
-            // 1.3.2.005（方案 §6 车间噪音环境）：工资设置保存成功，轻震一下确认。
-            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-            saveMessage = "已保存，下个月的工资按新设置算"
-            // 1.3.3.006：保存后清掉旧缓存、按新设置重算当月，后台预热前后 5 年。
-            await store.refreshPayAfterSettingsChange()
-        } catch {
-            saveMessage = (error as? APIError)?.message ?? error.localizedDescription
-        }
     }
-}
 
 /// 专项附加扣除编辑页（第 52 条，2026-11-27；2026-11-27 修订版：DeepSeek 修订）：
 /// 多选 + 数量/档位，填完保存到服务端 paySettings.specialDeductions，工资页个税立刻按新数算。
 /// 房贷利息与住房租金互斥（服务端校验会拦，这里选了一边就自动清掉另一边，不让用户填出
 /// 服务端会报错的组合）。大病医疗填年度自付总额，月度不扣，只汇算时扣。
 /// 职业资格取证当年一次性扣 3600（取证当月才计）；婴幼儿照护每孩分别填每月金额。
-/// 从设置 → 工资设置 → 专项附加扣除进来，也从工资页「有没有专项附加扣除」弹窗的
-/// 「有，去填写」进来；第一次打开且还没问过时，onAppear 里触发一次询问弹窗（见 Store）。
 struct SpecialDeductionsView: View {
     @Environment(AppStore.self) private var store: AppStore
 
@@ -1130,8 +1066,6 @@ struct SpecialDeductionsView: View {
                     .foregroundColor(.secondary)
             }
             Section("孩子") {
-                // 3岁以下婴幼儿照护（修订版）：每孩分别填每月金额，每孩 0–2000；
-                // 夫妻分摊的填自己那份（一人全额填 2000，平分各填 1000）。
                 ForEach(infantCareAmounts.indices, id: \.self) { i in
                     HStack {
                         Text("婴幼儿照护 · 孩子 \(i + 1) 每月金额")
@@ -1231,7 +1165,6 @@ struct SpecialDeductionsView: View {
             Section("住房") {
                 Toggle("首套房贷利息（¥1000/月）", isOn: $mortgage)
                     .onChange(of: mortgage) { on in
-                        // 房贷与租金互斥：勾了房贷，租金清零。
                         if on { rent = 0 }
                     }
                 Picker("住房租金", selection: $rent) {
@@ -1241,7 +1174,6 @@ struct SpecialDeductionsView: View {
                 }
                 .pickerStyle(.menu)
                 .onChange(of: rent) { v in
-                    // 房贷与租金互斥：选了租金，房贷取消。
                     if v > 0 { mortgage = false }
                 }
                 Text("房贷利息和住房租金只能选一个：有房贷就勾房贷，租房就选租金那档。")
@@ -1287,8 +1219,6 @@ struct SpecialDeductionsView: View {
         .navigationBarTitleDisplayMode(.inline)
         .onAppear(perform: fillFields)
         .onChange(of: store.user?.paySettings?.specialDeductions) { _ in fillFields() }
-        // 第一次打开专项扣除且还没问过：弹窗问一次「有没有专项附加扣除」。
-        // （工资页第一次进页时也会问，两边共用同一个“问过”标记，先问到的算数。）
         // dispatch 到下一轮 runloop 再改 @Published，避免“视图更新中改状态”的警告。
         .onAppear {
             if !store.specialDeductionAsked
@@ -1327,7 +1257,6 @@ struct SpecialDeductionsView: View {
         saveMessage = nil
         isSaving = true
         defer { isSaving = false }
-        // 婴幼儿照护（修订版）：每孩分别填每月金额，每孩 0–2000。
         var infantCare: [Int] = []
         for (i, t) in infantCareAmounts.enumerated() {
             let trimmed = t.trimmingCharacters(in: .whitespaces)
@@ -1350,7 +1279,6 @@ struct SpecialDeductionsView: View {
             saveMessage = "赡养老人每月金额要在 0–3000 之间"
             return
         }
-        // 大病医疗（修订版）：填年度自付总额；月度不扣，只汇算用。
         let trimmedSelfPay = medicalSelfPayText.trimmingCharacters(in: .whitespaces)
         let medicalSelfPay = trimmedSelfPay.isEmpty ? 0 : Double(trimmedSelfPay)
         guard let medicalSelfPay, medicalSelfPay >= 0, medicalSelfPay <= 1000000 else {
@@ -1359,7 +1287,6 @@ struct SpecialDeductionsView: View {
         }
         // 房贷与租金互斥：界面上已经互斥清掉了，这里再兜底一次，房贷优先。
         let finalRent: Double = mortgage ? 0 : rent
-        // 职业资格没填取证年月：按 0 处理，保存照常，只提示一句。
         let certWarning: String? = (continuingEdu == "vocational" && !certYearMonthSet)
             ? "取证年月没填，职业资格这个月按 0 算；填上取证年月后，取证当月一次性扣 3600" : nil
         var dict: [String: Any] = [
@@ -1380,18 +1307,15 @@ struct SpecialDeductionsView: View {
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
             saveMessage = "已保存，下个月的工资按新设置算" + (certWarning.map { "；\($0)" } ?? "")
             // 1.3.3.006：专项扣除改了个税，旧缓存全 stale——清掉重算当月、预热 5 年。
-            await store.refreshPayAfterSettingsChange()
+            await store.refreshPay()
         } catch {
             saveMessage = (error as? APIError)?.message ?? error.localizedDescription
         }
     }
 }
 
-/// 关于（二级页面）：顶部 App 图标 + 名称 + 版本居中展示，下方只放更新日志和功能介绍。
 /// 1.1.4：更新日志改成二级菜单——原来四个版本的条目全堆在关于页里，
-/// 现在关于页只留一行入口，点进去才是 ChangelogView。
 /// 1.3.2.013：使用说明已提到主设置页一级（「使用帮助」），这里不再重复；
-/// Bundle ID 行已删，只留图标 + 名称 + 版本。
 struct AboutView: View {
     var body: some View {
         Form {
@@ -1457,7 +1381,6 @@ struct AboutView: View {
 }
 
 /// 使用帮助（1.3.2.013：从长段纯文本墙改成折叠式 FAQ 手风琴）：
-/// 点问题展开答案；个税计算公式拆成缩进清单。入口在主设置页一级（「使用帮助」）。
 struct UsageGuideView: View {
     var body: some View {
         Form {
@@ -2050,12 +1973,10 @@ struct ChangelogView: View {
     }
 }
 
-// MARK: - 绑定手机号 / 改昵称 / 改密码（1.1.3）
 
 /// 绑定手机号（首次绑定）：输手机号 → 发验证码（60 秒倒计时）→ 输 6 位码 → 绑定。
 /// 绑完就能用手机号 + 验证码登录；服务端立即落盘，管理端即是最新。
 /// 更换手机号走 ChangePhoneSheet（1.3.3.004 四步流程），不在这里。
-/// forced = 强制绑定（1.1.3 升级门）：没有取消按钮，绑完才走。
 struct BindPhoneSheet: View {
     var forced: Bool = false
     @Environment(AppStore.self) private var store: AppStore
@@ -2107,7 +2028,22 @@ struct BindPhoneSheet: View {
                     }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("绑定") { Task { await bind() } }
+Task {
+                    message = nil
+                            isError = false
+                            saving = true
+                            defer { saving = false }
+                            do {
+                                try await store.bindPhone(phone: phone.trimmingCharacters(in: .whitespaces),
+                                                          code: code.trimmingCharacters(in: .whitespaces))
+                                // 1.3.2.017：保存成功轻震一下 + 关页面。
+                                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                dismiss()
+                            } catch {
+                                message = (error as? APIError)?.message ?? error.localizedDescription
+                                isError = true
+                            }
+                }
                         .disabled(saving || !PhoneUtil.isValid(phone) || code.count != 6)
                 }
             }
@@ -2134,31 +2070,12 @@ struct BindPhoneSheet: View {
         }
     }
 
-    private func bind() async {
-        message = nil
-        isError = false
-        saving = true
-        defer { saving = false }
-        do {
-            try await store.bindPhone(phone: phone.trimmingCharacters(in: .whitespaces),
-                                      code: code.trimmingCharacters(in: .whitespaces))
-            // 1.3.2.017：保存成功轻震一下 + 关页面。
-            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-            dismiss()
-        } catch {
-            message = (error as? APIError)?.message ?? error.localizedDescription
-            isError = true
-        }
     }
-}
 
 /// 更换手机号：四步流程（1.3.3.004，老爷 2026-11-29 01:34 亲口令，按参考图重写）。
-/// ① 验证原手机 → ② 输入新手机号 → ③ 验证新手机 → ④ 更换成功。
 /// 接口还是原来的（旧号发码后用短信登录接口只验码，不走 Store 登录流程；
 /// 新号发码 + bindPhone 提交），不动服务端。一个月只能换一次，
 /// 第二步先按上次换号时间算，限期内不往下走、直接报下次可换时间。
-/// 步骤条、卡片、按钮都用咱们自己的配色（navy 主按钮、步骤高亮），
-/// 不照搬参考图里的深蓝品牌头。白卡表单，不用 Form。
 struct ChangePhoneSheet: View {
     @Environment(AppStore.self) private var store: AppStore
     @Environment(\.dismiss) private var dismiss
@@ -2205,7 +2122,6 @@ struct ChangePhoneSheet: View {
         return out.string(from: date.addingTimeInterval(30 * 86400))
     }
 
-    /// 还在 30 天换号窗口内（没到下次可换时间）。
     private var withinChangeLimit: Bool {
         guard let date = lastPhoneChangeDate else { return false }
         return Date().timeIntervalSince(date) < 30 * 86400
@@ -2266,7 +2182,22 @@ struct ChangePhoneSheet: View {
             HStack(spacing: 0) {
                 ForEach(Step.allCases, id: \.self) { s in
                     VStack(spacing: 6) {
-                        stepCircle(s)
+                        let completed = s.rawValue < step.rawValue || (s == .done && step == .done)
+                                let current = s == step
+                                ZStack {
+                                    Circle()
+                                        .fill(completed || current ? AppStyle.navyAdaptive : Color(.systemGray4))
+                                        .frame(width: 26, height: 26)
+                                    if completed {
+                                        Image(systemName: "checkmark")
+                                            .font(.system(size: 12, weight: .bold))
+                                            .foregroundStyle(.white)
+                                    } else {
+                                        Text("\(s.rawValue + 1)")
+                                            .font(.system(size: 13, weight: .semibold))
+                                            .foregroundStyle(current ? .white : .secondary)
+                                    }
+                                }
                         Text(s.title)
                             .font(.system(size: 11))
                             .foregroundStyle(s == step ? .primary : .secondary)
@@ -2278,26 +2209,7 @@ struct ChangePhoneSheet: View {
         }
     }
 
-    private func stepCircle(_ s: Step) -> some View {
-        let completed = s.rawValue < step.rawValue || (s == .done && step == .done)
-        let current = s == step
-        return ZStack {
-            Circle()
-                .fill(completed || current ? AppStyle.navyAdaptive : Color(.systemGray4))
-                .frame(width: 26, height: 26)
-            if completed {
-                Image(systemName: "checkmark")
-                    .font(.system(size: 12, weight: .bold))
-                    .foregroundStyle(.white)
-            } else {
-                Text("\(s.rawValue + 1)")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(current ? .white : .secondary)
-            }
-        }
-    }
-
-    // MARK: 第一步：验证原手机
+    
 
     private var verifyOldBody: some View {
         VStack(spacing: 16) {
@@ -2316,14 +2228,47 @@ struct ChangePhoneSheet: View {
                         .autocorrectionDisabled()
                     filledCodeButton(title: oldCountdown > 0 ? "\(oldCountdown) 秒后重发" : "获取验证码",
                                      disabled: oldSending || oldCountdown > 0) {
-                        Task { await sendOldCode() }
+Task {
+                        guard let oldPhone = store.user?.phone else { return }
+                                message = nil
+                                isError = false
+                                oldSending = true
+                                defer { oldSending = false }
+                                do {
+                                    try await store.api.sendSmsCode(phone: oldPhone, scenario: "rebind")
+                                    oldCountdown = 60
+                                    Task {
+                                        while oldCountdown > 0 {
+                                            try? await Task.sleep(nanoseconds: 1_000_000_000)
+                                            oldCountdown -= 1
+                                        }
+                                    }
+                                } catch {
+                                    message = (error as? APIError)?.message ?? error.localizedDescription
+                                    isError = true
+                                }
+                    }
                     }
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 8)
             }
             bigButton(title: "下一步", enabled: oldCode.count == 6 && !working) {
-                Task { await verifyOld() }
+Task {
+                guard let oldPhone = store.user?.phone else { return }
+                        message = nil
+                        isError = false
+                        working = true
+                        defer { working = false }
+                        do {
+                            _ = try await store.api.loginWithSms(phone: oldPhone, code: oldCode.trimmingCharacters(in: .whitespaces))
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            step = .enterNew
+                        } catch {
+                            message = (error as? APIError)?.message ?? error.localizedDescription
+                            isError = true
+                        }
+            }
             }
             Button("无法使用该手机？") { showCantUseAlert = true }
                 .font(.subheadline)
@@ -2331,7 +2276,6 @@ struct ChangePhoneSheet: View {
         }
     }
 
-    // MARK: 第二步：输入新手机号
 
     private var enterNewBody: some View {
         VStack(spacing: 16) {
@@ -2347,7 +2291,18 @@ struct ChangePhoneSheet: View {
                     .padding(.vertical, 13)
             }
             bigButton(title: "下一步", enabled: PhoneUtil.isValid(newPhone) && !working) {
-                Task { await goVerifyNew() }
+Task {
+                message = nil
+                        isError = false
+                        // 换号限流先在本地算：限期内不往下走（省一条短信），直接报下次可换时间；
+                        // 服务端还会再拦一道（429），报错原样透传。
+                        if withinChangeLimit {
+                            message = "手机号一个月只能换一次" + (nextChangeDate.map { "，下次可换时间：\($0)" } ?? "")
+                            isError = true
+                            return
+                        }
+                        step = .verifyNew
+            }
             }
             Button("返回上一步") { step = .verifyOld }
                 .font(.subheadline)
@@ -2355,7 +2310,6 @@ struct ChangePhoneSheet: View {
         }
     }
 
-    // MARK: 第三步：验证新手机
 
     private var verifyNewBody: some View {
         VStack(spacing: 16) {
@@ -2381,7 +2335,21 @@ struct ChangePhoneSheet: View {
                 .padding(.vertical, 8)
             }
             bigButton(title: "确认更换", enabled: newCode.count == 6 && !working) {
-                Task { await submitChange() }
+Task {
+                message = nil
+                        isError = false
+                        working = true
+                        defer { working = false }
+                        do {
+                            try await store.bindPhone(phone: newPhone.trimmingCharacters(in: .whitespaces),
+                                                      code: newCode.trimmingCharacters(in: .whitespaces))
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            step = .done
+                        } catch {
+                            message = (error as? APIError)?.message ?? error.localizedDescription
+                            isError = true
+                        }
+            }
             }
             Button("返回上一步") { step = .enterNew }
                 .font(.subheadline)
@@ -2389,7 +2357,6 @@ struct ChangePhoneSheet: View {
         }
     }
 
-    // MARK: 第四步：更换成功
 
     private var doneBody: some View {
         VStack(spacing: 16) {
@@ -2406,9 +2373,7 @@ struct ChangePhoneSheet: View {
         .padding(.top, 32)
     }
 
-    // MARK: 小件
 
-    /// 大号底部按钮：满宽 48 高 navy 胶囊，未填灰置。
     private func bigButton(title: String, enabled: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
@@ -2423,7 +2388,6 @@ struct ChangePhoneSheet: View {
         .disabled(!enabled)
     }
 
-    /// 蓝色胶囊发码按钮：navy 底白字，未到重发时间时灰置。
     private func filledCodeButton(title: String, disabled: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
@@ -2441,58 +2405,10 @@ struct ChangePhoneSheet: View {
 
     // MARK: 接口（全是现成的，不动服务端）
 
-    private func sendOldCode() async {
-        guard let oldPhone = store.user?.phone else { return }
-        message = nil
-        isError = false
-        oldSending = true
-        defer { oldSending = false }
-        do {
-            try await store.api.sendSmsCode(phone: oldPhone, scenario: "rebind")
-            oldCountdown = 60
-            Task {
-                while oldCountdown > 0 {
-                    try? await Task.sleep(nanoseconds: 1_000_000_000)
-                    oldCountdown -= 1
-                }
-            }
-        } catch {
-            message = (error as? APIError)?.message ?? error.localizedDescription
-            isError = true
-        }
-    }
-
+    
     /// 验旧号：短信登录接口只核对旧号验证码，成功就换发 session；
-    /// 不走 Store 登录流程，不动本地状态、不刷新数据。
-    private func verifyOld() async {
-        guard let oldPhone = store.user?.phone else { return }
-        message = nil
-        isError = false
-        working = true
-        defer { working = false }
-        do {
-            _ = try await store.api.loginWithSms(phone: oldPhone, code: oldCode.trimmingCharacters(in: .whitespaces))
-            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-            step = .enterNew
-        } catch {
-            message = (error as? APIError)?.message ?? error.localizedDescription
-            isError = true
-        }
-    }
-
-    private func goVerifyNew() async {
-        message = nil
-        isError = false
-        // 换号限流先在本地算：限期内不往下走（省一条短信），直接报下次可换时间；
-        // 服务端还会再拦一道（429），报错原样透传。
-        if withinChangeLimit {
-            message = "手机号一个月只能换一次" + (nextChangeDate.map { "，下次可换时间：\($0)" } ?? "")
-            isError = true
-            return
-        }
-        step = .verifyNew
-    }
-
+    
+    
     private func sendNewCode() async {
         message = nil
         isError = false
@@ -2514,25 +2430,9 @@ struct ChangePhoneSheet: View {
         }
     }
 
-    private func submitChange() async {
-        message = nil
-        isError = false
-        working = true
-        defer { working = false }
-        do {
-            try await store.bindPhone(phone: newPhone.trimmingCharacters(in: .whitespaces),
-                                      code: newCode.trimmingCharacters(in: .whitespaces))
-            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-            step = .done
-        } catch {
-            message = (error as? APIError)?.message ?? error.localizedDescription
-            isError = true
-        }
     }
-}
 
 /// 改昵称：改的是显示名（displayName），随意改、不限次数、不用验证码；
-/// 登录用的账号名（username）不动。留空保存 = 清回登录账号名。
 struct ChangeNameSheet: View {
     @Environment(AppStore.self) private var store: AppStore
     @Environment(\.dismiss) private var dismiss
@@ -2772,7 +2672,6 @@ struct WidgetsView: View {
     var body: some View {
         Form {
             // 小组件介绍（1.2.7.008）：进页面直接展示带预览图的 5 张卡片，
-            // 顶部的纯文字目录已删（和下面的卡片重复）。
             // 图是老爷手机上真实小组件的截图裁出来的（老爷定的：一定要和真实小组件一样），
             // 四角已磨成圆角透明底，直接用；AI 生成那 4 张不用（数据对不上），没放进 App。
             // 1.2.9.003：五张全是真实裁图（今日/本周/本月/工资/锁屏）；没有双周这个小组件，
@@ -2796,7 +2695,29 @@ struct WidgetsView: View {
                     .font(.caption)
                     .foregroundColor(.secondary)
                 Button(syncing ? "同步中…" : "刷新小组件数据") {
-                    Task { await syncNow() }
+Task {
+                    syncMessage = nil
+                            syncing = true
+                            defer { syncing = false }
+                            guard let deviceId else {
+                                syncMessage = "拿不到本机设备号，取数没法跑。"
+                                return
+                            }
+                            if let snap = await WidgetServerClient.fetchSnapshot(deviceId: deviceId) {
+                                // 只在快照内容真的变化时才写、才刷（和 Store 里发快照同一个规矩，
+                                if snap != WidgetSnapshotStore.load() {
+                                    WidgetSnapshotStore.save(snap)
+                                    WidgetKinds.reloadTimelines()
+                                }
+                                showSyncToast = true
+                                Task {
+                                    try? await Task.sleep(nanoseconds: 1_500_000_000)
+                                    showSyncToast = false
+                                }
+                            } else {
+                                syncMessage = "取数失败：云和隧道都没拉到数，检查网络后重试；还不行就把这页截给我。"
+                            }
+                }
                 }
                 .disabled(syncing)
                 if let syncMessage {
@@ -2823,7 +2744,6 @@ struct WidgetsView: View {
         .animation(.easeInOut(duration: 0.2), value: showSyncToast)
     }
 
-    /// 介绍图卡片：图 + SwiftUI 标题/说明。方图（今日）居中限宽 200，宽图通栏。
     /// 预览图是静态截图（11 月 26 日那天裁的），日期不是当天；右上角加极淡的
     /// 「示例」标签，免得误以为小组件不会自动刷新（1.3.2.013）。
     private func introCard(image: String, title: String, desc: String, imageWidth: CGFloat? = nil) -> some View {
@@ -2859,29 +2779,5 @@ struct WidgetsView: View {
     /// 刷新小组件数据：当场跑一次小组件用的设备直连拉数，成功就写一份快照到
     /// App Group（通的机器上小组件直接读）、通知小组件刷新；失败就直说原因。
     /// 成功只弹轻量 Toast「已刷新」（1.3.2.013），不再在页面里留大绿框。
-    private func syncNow() async {
-        syncMessage = nil
-        syncing = true
-        defer { syncing = false }
-        guard let deviceId else {
-            syncMessage = "拿不到本机设备号，取数没法跑。"
-            return
-        }
-        if let snap = await WidgetServerClient.fetchSnapshot(deviceId: deviceId) {
-            // 只在快照内容真的变化时才写、才刷（和 Store.publishWidgetSnapshot 同一个规矩，
-            // WidgetCenter 刷新有系统预算，别浪费）；没变就只报成功，不重复刷。
-            if snap != WidgetSnapshotStore.load() {
-                WidgetSnapshotStore.save(snap)
-                WidgetKinds.reloadTimelines()
-            }
-            showSyncToast = true
-            Task {
-                try? await Task.sleep(nanoseconds: 1_500_000_000)
-                showSyncToast = false
-            }
-        } else {
-            syncMessage = "取数失败：云和隧道都没拉到数，检查网络后重试；还不行就把这页截给我。"
-        }
     }
-}
 

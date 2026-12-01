@@ -3,7 +3,6 @@ import SwiftUI
 /// 法律文件（1.3.2.017）：三份协议全文 + 协议勾选行。
 /// 全文来自 ~/workspace/your_files/ 里的三份 md（2026-11-28 老爷令照网上同类 App 写法拟的），
 /// 转成 App 内纯文本滚动页；表格改成逐行清单写法，内容不变。
-/// 入口：登录/注册页的协议勾选行（点书名号看全文）、设置页底部三个链接。
 enum LegalDocument: String, CaseIterable, Identifiable, Hashable {
     case userAgreement
     case privacyPolicy
@@ -21,7 +20,6 @@ enum LegalDocument: String, CaseIterable, Identifiable, Hashable {
         }
     }
 
-    /// 自定义链接 scheme：协议勾选行里的书名号点开全文页用。
     var url: URL { URL(string: "paiban-legal://\(rawValue)")! }
 
     var body: String {
@@ -131,7 +129,6 @@ enum LegalDocument: String, CaseIterable, Identifiable, Hashable {
         10.2 本协议的最终解释权归排班空间所有。
         """
 
-    // MARK: - 隐私政策
 
     private static let privacyPolicyText = """
         排班空间隐私政策
@@ -237,7 +234,6 @@ enum LegalDocument: String, CaseIterable, Identifiable, Hashable {
         6.2 因本政策引起的争议，适用中华人民共和国法律；协商不成的，任何一方可向本软件运营方所在地有管辖权的人民法院提起诉讼。
         """
 
-    // MARK: - 个人信息收集清单
 
     private static let collectionListText = """
         排班空间个人信息收集清单
@@ -289,7 +285,6 @@ enum LegalDocument: String, CaseIterable, Identifiable, Hashable {
         本软件主要面向成年工作人员。如您是未满 14 周岁的未成年人，请在监护人陪同下阅读本清单与《隐私政策》，并在取得监护人同意后使用本软件。我们不会主动收集未成年人的个人信息；如您发现我们在未经监护人同意的情况下收集了未成年人的信息，请通过「设置 → 意见反馈」联系我们，我们将及时删除。
         """
 
-    // MARK: - 第三方合作清单（单独一页，设置页底部链接用）
 
     private static let thirdPartyListText = """
         第三方合作清单
@@ -315,11 +310,7 @@ enum LegalDocument: String, CaseIterable, Identifiable, Hashable {
         """
 }
 
-// MARK: - 全文页（纯文本滚动页）
 
-/// 协议全文页：标题 + 全文纯文本，可滚动。登录/注册页的协议链接、
-/// 设置页底部三个链接都打开这一页（sheet 里包一个 NavigationStack，
-/// 右上角「完成」关闭；NavigationLink 场景下复用同一页，不带关闭按钮）。
 struct LegalDocumentView: View {
     let document: LegalDocument
 
@@ -339,13 +330,8 @@ struct LegalDocumentView: View {
     }
 }
 
-// MARK: - 协议勾选行（登录页 + 注册页）
 
 /// 协议勾选行（1.3.2.017，照考试宝登录页样式）：圆圈勾选框 + 一行字，
-/// 两个书名号是蓝色链接，点开看全文。默认未勾选；未勾选时点登录/注册，
-/// 调用方在 doLogin/doRegister 里拦住并提示（别静默失败）。
-/// 链接用 AttributedString + paiban-legal scheme，在行内拦截打开 sheet，
-/// 文字过长时自然换行、勾选框贴顶。
 struct AgreementConsentRow: View {
     @Binding var agreed: Bool
     @State private var presentedDoc: LegalDocument?
@@ -361,9 +347,6 @@ struct AgreementConsentRow: View {
             }
             .buttonStyle(.plain)
             // 1.3.3（老爷 2026-11-29 亲口令）：对号圆圈和「我已阅读并同意」那行字上下居中对齐。
-            // 勾选框 22pt、文字 13pt（行高约 16pt、顶边距 3pt）：圆圈中心在 0+11=11，
-            // 文字首行中心在 3+8=11，正好对齐——所以勾选框这里不加顶边距（之前加的 1pt
-            // 让圆圈低了 1pt，看着错开）。文字过长换行时勾选框仍贴顶、跟首行对齐。
             .accessibilityLabel(agreed ? "已同意用户协议和隐私政策，点按取消" : "同意用户协议和隐私政策")
             consentText
                 .font(.system(size: 13))

@@ -29,8 +29,6 @@ struct DeveloperOptionsView: View {
                         .toolbar(.hidden, for: .tabBar)
                 } label: {
                     VStack(alignment: .leading, spacing: 2) {
-                        // 深色模式下 Button 标题会走 AccentColor（深色亮蓝），
-                        // 这里显式 primary，和其他菜单项配色一致（模块 4a）。
                         Text("切换管理员后台")
                             .foregroundColor(.primary)
                         Text("用最高权限打开管理端，可管账号、发 App 更新")
@@ -40,7 +38,6 @@ struct DeveloperOptionsView: View {
                 }
             }
 
-            // 服务器线路（调试用）。
             Section("服务器") {
                 HStack {
                     Text("当前线路")
@@ -86,10 +83,10 @@ struct DeveloperOptionsView: View {
             Button(pendingChannel == "beta" ? "切换到内测版" : "切换到正式版") {
                 if let channel = pendingChannel {
                     // 1.2.7.003 修：Task 标 @MainActor，确认后改 @State 才会在主线程刷新。
-                    Task { @MainActor in
+            Task { @MainActor in
                         isCheckingUpdate = true
                         defer { isCheckingUpdate = false }
-                        await store.checkForUpdateAfterChannelSwitch(channel: channel)
+                        await store.recheckAfterSwitch(channel: channel)
                         pendingChannel = nil
                         pendingChannelVersion = nil
                     }
@@ -109,7 +106,6 @@ struct DeveloperOptionsView: View {
         }
     }
 
-    // MARK: 手动选线路的绑定
 
     private var manualSelection: Binding<String> {
         Binding(
@@ -131,18 +127,14 @@ struct DeveloperOptionsView: View {
     /// 渠道按钮（1.2.7.002）：当前渠道高亮；点另一个渠道先弹确认。
     /// 1.2.7.003：拉取时被点的按钮转圈 + 变灰，让人知道已经点上了。
     /// 1.2.7.007：.plain 改 .borderless——List 行里并排两个 plain 按钮，
-    /// 行手势把点击吞掉，两个都点不动；borderless 才各自接得到点击。
     /// 1.2.7.009：选中态和 guard 按装的版本定，不按存的更新偏好定。
     /// 存的偏好只在确认切换时才写，从不跟装的版本同步；一旦脱节，「正式版」
     /// 会被误标成已选中，点它 guard 直接 return，看着就是点不动——003/007
-    /// 修的点按 mechanics 本来就没坏，真正拦住点击的是这个 guard。
     /// 装着内测版（四段号）时内测版是已选中、正式版一定点得动；装着正式版时反过来。
     /// 1.3.2.012（老爷 2026-11-28 亲口令：切换 UI 再优化 + 加切换动画）：
     /// 选中态改成和班组胶囊一样的深色滑动胶囊（matchedGeometryEffect，装的渠道
     /// 变了就滑过去）；每个选项下面挂该渠道最新版号（进设置页时后台拉一次），
-    /// 点下去先给轻冲击触感，再弹确认框。选中态仍按装的版本定（009 的规矩不动，
     /// 胶囊不会指到没装的渠道上）；.borderless 也不能动（007 的教训，List 行里
-    /// 别的 ButtonStyle 接不到点击）。
     private func channelButton(title: String, channel: String) -> some View {
         let installedChannel = UpdateChecker.installedChannel
         let selected = installedChannel == channel
@@ -150,7 +142,16 @@ struct DeveloperOptionsView: View {
         return Button {
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
             guard channel != installedChannel, !isFetchingChannelVersion else { return }
-            Task { await askChannelSwitch(to: channel) }
+            // 1.2.7.003：拉网回来改 @State 必须在主线程，Task 标 @MainActor，不然确认框弹不出来。
+            Task { @MainActor in
+                pendingChannel = channel
+                pendingChannelVersion = nil
+                showChannelSwitchConfirm = true
+                isFetchingChannelVersion = true
+                defer { isFetchingChannelVersion = false }
+                let info = await store.fetchVersionForChannel(channel)
+                pendingChannelVersion = info?.latestVersion
+            }
         } label: {
             VStack(spacing: 2) {
                 HStack(spacing: 6) {
@@ -195,18 +196,7 @@ struct DeveloperOptionsView: View {
     /// 必须在主线程。之前这个函数不是 @MainActor，Task 在后台线程续跑，
     /// @State 改了界面也不刷新，确认框永远弹不出来，看起来就是「点不动」。
     /// 1.2.7.007：确认框不等拉网——003 的做法是拉到版本号才弹，网慢时点下去
-    /// 半天没反应，看着还是点不动。现在点下立刻弹，版本号到了再补进文案。
-    @MainActor
-    private func askChannelSwitch(to channel: String) async {
-        pendingChannel = channel
-        pendingChannelVersion = nil
-        showChannelSwitchConfirm = true
-        isFetchingChannelVersion = true
-        defer { isFetchingChannelVersion = false }
-        let info = await store.fetchVersionForChannel(channel)
-        pendingChannelVersion = info?.latestVersion
-    }
-
+    
     /// 确认框文案：当前版本、目标渠道最新版、切了会怎样。
     /// 1.2.7.007：版本号还在拉时显示「正在获取…」，拉到再补，拉不到才写未知。
     private var channelSwitchMessage: String {

@@ -2,7 +2,6 @@ import SwiftUI
 
 /// 日历显示（1.2.7.001，第 23 条，图三样式）：4 个开关 + 下面实时预览当月小日历。
 /// 改了立刻生效（保存到本地 + 同步到服务端 profile，换设备也能同步）。
-/// 「适配第2班次展示」不做——没有第2班次。
 struct CalendarDisplaySettingsView: View {
     @Environment(AppStore.self) private var store: AppStore
 
@@ -66,7 +65,7 @@ private struct CalendarPreviewView: View {
     /// 当月格子：(日号, 是否当月, 是否今天)。周一首日时前导空格按周一偏移。
     private var cells: [(day: Int, isCurrentMonth: Bool, isToday: Bool)] {
         let days = DateUtil.daysInMonth(year: year, month: month)
-        let firstWeekday = DateUtil.firstWeekday(year: year, month: month) // 0=周日
+        let firstWeekday = DateUtil.firstWeekday(year: year, month: month)
         let leading = settings.mondayFirst ? (firstWeekday + 6) % 7 : firstWeekday
         let todayDay = DateUtil.calendar.component(.day, from: Date())
         var out: [(day: Int, isCurrentMonth: Bool, isToday: Bool)] = []

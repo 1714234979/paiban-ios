@@ -2,18 +2,16 @@ import SwiftUI
 import UIKit // 1.3.2.017：保存成功轻震动用 UIImpactFeedbackGenerator（iOS 16 可用，不用 iOS 17 的 sensoryFeedback）
 
 /// 新用户引导（注册后、onboardingDone=false 时只显示一次），1.2.7.001：
-/// 只问排班（排班方式 + 倒班方式/班组/基准日），工资相关的选择全部隐藏
 /// （基本工资、奖金系数、社保基数、入职时间、剩余年休假、学历都不问；
 /// 工资设置以后在设置页填，或管理员帮填）。
 /// 第 1 步：排班方式（手动/周期，两张大卡片，图五样式）；
 /// 第 2 步：周期 → 选倒班方式 + 班组 + 基准日；手动 → 只选班组。
-/// 最后 PUT /me/profile 保存 rotation + team 并标记 onboardingDone=true。
 struct OnboardingView: View {
     @Environment(AppStore.self) private var store: AppStore
     @Environment(\.dismiss) private var dismiss
 
     @State private var step = 0
-    @State private var method: String = "periodic"   // manual / periodic
+    @State private var method: String = "periodic"
     @State private var modeId = RotationModes.defaultModeId
     @State private var team = "B"
     @State private var baseDate = DateUtil.date(from: RotationModes.commonBaseDate) ?? Date()
@@ -28,7 +26,6 @@ struct OnboardingView: View {
             VStack(spacing: 0) {
                 ProgressView(value: Double(step + 1), total: Double(totalSteps))
                     // 1.2.8.002：进度条填色走自适应强调色（之前是 navyAdaptive，
-                    // 深色 0.18/0.23/0.34 在黑底上太暗，几乎看不见进度）。
                     .tint(.accentColor)
                     .padding(.horizontal, AppStyle.pagePadding)
                     .padding(.top, 12)
@@ -71,14 +68,22 @@ struct OnboardingView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
-                    Button("以后再说") { Task { await skipAll() } }
+                    Button("以后再说") {
+                        Task {
+                            do {
+                                try await store.saveProfile(team: team, paySettings: nil, onboardingDone: true)
+                                try await seedInitialTeamHistory()
+                            } catch {
+                                errorText = (error as? APIError)?.message ?? error.localizedDescription
+                            }
+                        }
+                    }
                         .disabled(isBusy)
                 }
             }
         }
     }
 
-    // MARK: 各步内容
 
     @ViewBuilder
     private var stepBody: some View {
@@ -158,8 +163,6 @@ struct OnboardingView: View {
                 .shadow(color: method == "periodic" ? Color.black.opacity(0.25) : .clear, radius: 6, y: 2)
             }
             .buttonStyle(.plain)
-            // 选中后在同页展开对应内容（照设置页的逻辑）：手动给「打开手动排班」入口，
-            // 周期给方式列表；不跳页。
             if isManual {
                 NavigationLink {
                     ManualScheduleView()
@@ -188,7 +191,6 @@ struct OnboardingView: View {
         Group {
             // 1.2.7.002：全部方式按分类列出（四班三倒 5 种 + 新 15 种）；六班三倒序列未核实，继续留「即将推出」。
             // 第 32 条：行信息与设置页对齐（小时/班、周均小时、备注），不然 12 天/4 天的
-            // 只看名字和循环天数不好分辨——引导里四班三倒 5 种本来就全列着，缺的是这些。
             ForEach(RotationModes.categories, id: \.title) { cat in
                 Text(cat.title)
                     .appFont(size: AppFont.bodySmall).bold()
@@ -251,11 +253,9 @@ struct OnboardingView: View {
                     .appFont(size: AppFont.titleLarge, weight: 700)
             } else {
                 // 1.3.2.017：方式列表已移到第 1 步（选完才进这步），这里只留
-                // 班组 + 基准日 + 循环示意。
                 Text("选班组和基准日")
                     .appFont(size: AppFont.titleLarge, weight: 700)
                 // 第 32 条：选中方式的循环示意（和设置页同一套 CyclePreviewView），
-                // 选完一眼就能看到这方式每天上什么班，不用凭名字猜。
                 if let mode = RotationModes.mode(id: modeId) {
                     Text("循环示意 · \(team)班 \(mode.name)")
                         .appFont(size: AppFont.bodySmall).bold()
@@ -295,9 +295,7 @@ struct OnboardingView: View {
         }
     }
 
-    // MARK: 保存
 
-    /// 把起始班组写成第一条换班记录：没有更早记录的日期按第一条的班组算。
     /// 生效日取完成引导的当天；同一天重复写会替换，不会多出一条。
     private func seedInitialTeamHistory() async throws {
         let today = DateUtil.string(from: Date())
@@ -324,36 +322,17 @@ struct OnboardingView: View {
         }
     }
 
-    /// “以后再说”：只标记引导完成，班组和倒班方式全用默认值（周期 A 方式、B 班）。
     /// “以后再说”：新用户用默认值（四班三倒·连休式 + B 班）；已引导过的用户从设置页
-    /// 重进时只退出、不写默认值——写默认值会把配好的班组重置成 B 班并多写一条换班记录。
-    private func skipAll() async {
-        errorText = nil
-        isBusy = true
-        defer { isBusy = false }
-        if store.user?.onboardingDone == true {
-            dismiss()
-            return
-        }
-        do {
-            try await store.saveProfile(team: team, paySettings: nil, onboardingDone: true)
-            try await seedInitialTeamHistory()
-        } catch {
-            errorText = (error as? APIError)?.message ?? error.localizedDescription
-        }
     }
-}
 
 /// 工资引导（第 30 条，2026-11-26）：管理端给用户开了工资权限后，下次进软件弹窗走一遍。
 /// 弹窗（sheet）3 步，不是全屏页；字段与校验和设置页「工资设置」同一套（养老月扣反推基数、
 /// 岗位四档、入职年月、剩余年休假 0–365），只取新用户引导里藏起来的那 6 项核心设定。
 /// 保存走 store.saveProfile(paySettings:)（和设置页同一条路，服务端合并、不洗掉其他设定）。
-/// 「以后再说」可跳过，但不记完成——下次进软件还会再弹，直到走完为止（见 Store.skipPayGuide）。
 /// 完成时记完成（Store.completePayGuide），不再弹。
 struct PayGuideView: View {
     @Environment(AppStore.self) private var store: AppStore
     /// 引导现在从工资页的空状态按钮打开（2026-11-27 10:28，取代第 30 条自动弹窗）：
-    /// 完成/跳过时自己关掉这页（以前是 ContentView 的 needsPayGuide 绑定在关）。
     @Environment(\.dismiss) private var dismiss
 
     @State private var step = 0
@@ -436,7 +415,6 @@ struct PayGuideView: View {
         .onAppear(perform: fillFields)
     }
 
-    // MARK: 各步内容
 
     @ViewBuilder
     private var stepBody: some View {
@@ -554,7 +532,6 @@ struct PayGuideView: View {
                 Text("入职时间")
                 Spacer()
                 // 38 条：同设置页——这行太挤，年份的值会被压折成两行；藏掉和「年」/「月」
-                // 重复的「年份」/「月份」标签、只留值，再加 fixedSize，横着一行显示。
                 Picker("年份", selection: $hireYear) {
                     ForEach(1990...Calendar.current.component(.year, from: Date()), id: \.self) { y in
                         // 36 条：同设置页——Text("\(y)") 是 LocalizedStringKey，2018 会变 2,018；verbatim 拼纯数字。
@@ -592,7 +569,6 @@ struct PayGuideView: View {
         }
     }
 
-    // MARK: 预填与保存
 
     /// 预填：用户已有的设定（管理员可能先帮填了一部分）；没有就留空（1.3.2.018，
     /// 老爷令：数值默认改空白，让用户自己输；入职时间默认当天）。
@@ -616,7 +592,6 @@ struct PayGuideView: View {
         return String(value)
     }
 
-    /// 完成：校验 → 保存设定 → 记引导完成、关弹窗。
     /// 公积金填了才发（0–10000，和公积金弹窗同一口径）；空着不发这个键，不洗掉服务端已有的值。
     private func finish() async {
         errorText = nil
@@ -658,7 +633,7 @@ struct PayGuideView: View {
             store.completePayGuide()
             // 1.3.3.006：引导里填完工资设置，同样清旧缓存、按新设置重算当月，
             // 后台预热前后 5 年——进工资页直接有数，不闪“—”。
-            await store.refreshPayAfterSettingsChange()
+            await store.refreshPay()
             dismiss()
         } catch {
             errorText = (error as? APIError)?.message ?? error.localizedDescription
@@ -671,7 +646,6 @@ struct PayGuideView: View {
 /// 没填的下次打开再弹，直到填了为止。正式版出来时没填的还会再弹一次——开关就是
 /// 「公积金为空就弹」（见 Store.checkHousingFundPrompt），不用另写版本逻辑。
 /// 保存走 store.saveProfile(paySettings:)（和设置页同一条路，服务端合并、不洗掉其他设定）。
-/// 「以后再说」只关掉这次弹窗，不记完成——下次进软件还会再弹，直到填了为止。
 struct HousingFundPromptView: View {
     @Environment(AppStore.self) private var store: AppStore
     @Environment(\.dismiss) private var dismiss
@@ -745,11 +719,8 @@ struct HousingFundPromptView: View {
         do {
             try await store.saveProfile(paySettings: ["housingFund": value])
             // 1.3.3.006：公积金改了就是工资设置改了，清旧缓存重算当月、预热 5 年。
-            await store.refreshPayAfterSettingsChange()
+            await store.refreshPay()
             // 1.3.2.017（bug：点了保存没反应）：以前只把 needsHousingFundPrompt 置 false，
-            // 靠 ContentView 的 sheet 绑定关页面——没有显式 dismiss、没有震动、没有提示，
-            // 绑定一旦没传过去页面就原地不动。成功后三件套：轻震一下 + 置 false + 显式 dismiss，
-            // 页面必定关掉。
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
             store.needsHousingFundPrompt = false
             dismiss()
@@ -821,7 +792,7 @@ struct PensionReminderView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
-                    Button("以后再说") { store.markPensionReminderShown() }
+                    Button("以后再说") { store.markPensionShown() }
                         .disabled(isBusy)
                 }
             }
@@ -829,7 +800,6 @@ struct PensionReminderView: View {
     }
 
     /// 保存：养老月扣须大于 0（和引导第 2 步同一口径）；空着不保存——
-    /// 提示填了再保存，不填就点右上角「以后再说」。
     private func save() async {
         errorText = nil
         let trimmed = pensionText.trimmingCharacters(in: .whitespaces)
@@ -847,9 +817,9 @@ struct PensionReminderView: View {
             let base = PayCalc.round2(pension / 0.08)
             try await store.saveProfile(paySettings: ["contributionBase": base])
             // 1.3.3.006：基数改了就是工资设置改了，清旧缓存重算当月、预热 5 年（和公积金弹窗同一路）。
-            await store.refreshPayAfterSettingsChange()
+            await store.refreshPay()
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
-            store.markPensionReminderShown()
+            store.markPensionShown()
             dismiss()
         } catch {
             errorText = (error as? APIError)?.message ?? error.localizedDescription
@@ -862,7 +832,7 @@ struct PensionReminderView: View {
 /// 输入框留空不预填（和公积金一次弹窗同一规矩）；当前值只显示一行。
 /// 校验 0–10000，和现有弹窗同一口径；保存和「以后再说」都记今年已提醒。
 /// 公积金没填时不走这个，走现有的一次弹窗。
-struct HousingFundAnnualReminderView: View {
+struct HFYearlyView: View {
     @Environment(AppStore.self) private var store: AppStore
     @Environment(\.dismiss) private var dismiss
 
@@ -919,14 +889,13 @@ struct HousingFundAnnualReminderView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
-                    Button("以后再说") { store.markHousingFundAnnualReminderShown() }
+                    Button("以后再说") { store.markHFAnnualShown() }
                         .disabled(isBusy)
                 }
             }
         }
     }
 
-    /// 保存：0–10000；空着不保存——提示填了再保存，不填就点右上角「以后再说」。
     private func save() async {
         errorText = nil
         let trimmed = housingFundText.trimmingCharacters(in: .whitespaces)
@@ -942,9 +911,9 @@ struct HousingFundAnnualReminderView: View {
         defer { isBusy = false }
         do {
             try await store.saveProfile(paySettings: ["housingFund": value])
-            await store.refreshPayAfterSettingsChange()
+            await store.refreshPay()
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
-            store.markHousingFundAnnualReminderShown()
+            store.markHFAnnualShown()
             dismiss()
         } catch {
             errorText = (error as? APIError)?.message ?? error.localizedDescription
@@ -967,7 +936,7 @@ struct SocialBaseReminderView: View {
                     .foregroundColor(.secondary)
                 Spacer()
                 Button {
-                    store.markSocialBaseReminderShown()
+                    store.markBaseShown()
                     dismiss()
                 } label: {
                     Text("知道了")

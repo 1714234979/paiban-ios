@@ -3,7 +3,6 @@ import UIKit // 1.3.2.017：保存成功轻震动用 UIImpactFeedbackGenerator�
 
 /// 倒班与班次（1.2.7.001，第 23 条）：先选排班方式（手动/周期），
 /// 周期再进分类（四班三倒 5 种方式，每种带循环示意）；只有选中了倒班方式，
-/// 才显示选择班次（选哪个班 + 基准日）；班组名可改。
 /// 样式：精美、简约；循环示意图二风格但紧凑（横排卡片 + 箭头 +「第 N+1 天回到第 1 天」）。
 struct RotationSettingsView: View {
     @Environment(AppStore.self) private var store: AppStore
@@ -33,7 +32,6 @@ struct RotationSettingsView: View {
 
     var body: some View {
         Form {
-            // 班次时段（只读的「班次设置」已合并到这页顶部）：三个班次的时段固定。
             Section("班次时段") {
                 ForEach(["日班", "中班", "早班"], id: \.self) { shift in
                     HStack {
@@ -51,7 +49,6 @@ struct RotationSettingsView: View {
                 }
             }
 
-            // 排班方式：手动 / 周期两张大卡片（图五样式，收紧）。
             Section("排班方式") {
                 HStack(spacing: 12) {
                     methodCard(
@@ -97,7 +94,13 @@ struct RotationSettingsView: View {
                     )) {
                         ForEach(RotationModes.allModes.filter { cat.ids.contains($0.id) }) { mode in
                             Button {
-                                selectMode(mode)
+                                selectedModeId = mode.id
+                                modeId = mode.id
+                                if !mode.teamIds.contains(team) { team = mode.teamIds.first ?? "A" }
+                                teamNames = mode.teamIds.enumerated().map { idx, tid in
+                                    if idx < teamNames.count, !teamNames[idx].isEmpty { return teamNames[idx] }
+                                    return tid
+                                }
                             } label: {
                                 VStack(alignment: .leading, spacing: 4) {
                                     HStack {
@@ -128,7 +131,6 @@ struct RotationSettingsView: View {
                     }
                 }
 
-                // 其他分类：列出来、标即将推出，不可选。
                 Section("更多方式（即将推出）") {
                     ForEach(RotationModes.comingSoon, id: \.category) { item in
                         HStack {
@@ -184,7 +186,12 @@ struct RotationSettingsView: View {
                             .foregroundColor(.secondary)
                         TextField("班组名", text: Binding(
                             get: { teamName(for: teamId) },
-                            set: { setTeamName($0, for: teamId) }
+                            set: {
+                                let ids = selectedMode?.teamIds ?? TeamInfo.allTeams
+                                guard let idx = ids.firstIndex(of: teamId) else { return }
+                                while teamNames.count <= idx { teamNames.append("") }
+                                teamNames[idx] = $0
+                            }
                         ))
                         .multilineTextAlignment(.trailing)
                         .fieldBackground()
@@ -222,7 +229,15 @@ struct RotationSettingsView: View {
         }
         .navigationTitle("倒班与班次")
         .navigationBarTitleDisplayMode(.inline)
-        .task { syncFromStore() }
+        .task {
+            let r = store.rotation
+            modeId = r.modeId
+            team = r.team
+            baseDate = DateUtil.date(from: r.baseDate) ?? Date()
+            teamNames = r.teamNames
+            selectedModeId = r.isManual ? nil : r.modeId
+            expandedCategory = RotationModes.categories.first { $0.ids.contains(r.modeId) }?.title
+        }
         .alert("切换倒班方式", isPresented: $showSwitchConfirm) {
             Button("取消", role: .cancel) {}
             Button("切换", role: .destructive) {
@@ -233,17 +248,7 @@ struct RotationSettingsView: View {
         }
     }
 
-    /// 选一种方式：班组夹到该方式的班组里、班组名按新班组数补齐/截断。
-    private func selectMode(_ mode: RotationMode) {
-        selectedModeId = mode.id
-        modeId = mode.id
-        if !mode.teamIds.contains(team) { team = mode.teamIds.first ?? "A" }
-        teamNames = mode.teamIds.enumerated().map { idx, tid in
-            if idx < teamNames.count, !teamNames[idx].isEmpty { return teamNames[idx] }
-            return tid
-        }
-    }
-
+    
     private func teamName(for teamId: String) -> String {
         let ids = selectedMode?.teamIds ?? TeamInfo.allTeams
         guard let idx = ids.firstIndex(of: teamId), idx < teamNames.count,
@@ -251,24 +256,8 @@ struct RotationSettingsView: View {
         return teamNames[idx]
     }
 
-    private func setTeamName(_ name: String, for teamId: String) {
-        let ids = selectedMode?.teamIds ?? TeamInfo.allTeams
-        guard let idx = ids.firstIndex(of: teamId) else { return }
-        while teamNames.count <= idx { teamNames.append("") }
-        teamNames[idx] = name
-    }
-
-    private func syncFromStore() {
-        let r = store.rotation
-        modeId = r.modeId
-        team = r.team
-        baseDate = DateUtil.date(from: r.baseDate) ?? Date()
-        teamNames = r.teamNames
-        selectedModeId = r.isManual ? nil : r.modeId
-        // 默认只展开当前选中方式所在的分类（1.3.2.017）。
-        expandedCategory = RotationModes.categories.first { $0.ids.contains(r.modeId) }?.title
-    }
-
+    
+    
     private func save() async {
         errorText = nil
         doneMessage = nil
@@ -277,7 +266,6 @@ struct RotationSettingsView: View {
         do {
             var r = store.rotation
             r.modeId = modeId
-            // 班组夹到该方式的班组里；班组名按该方式班组数补齐/截断。
             if let mode = selectedMode {
                 if !mode.teamIds.contains(team) { team = mode.teamIds.first ?? "A" }
                 r.teamNames = mode.teamIds.enumerated().map { idx, tid in
@@ -326,7 +314,6 @@ struct RotationSettingsView: View {
     }
 }
 
-/// 循环示意（图二风格，紧凑）：横排卡片，每格一天 + 班次色块，箭头串联，
 /// 底下「第 N+1 天回到第 1 天」。12 天分两行（横向滚动），8 天 / 4 天一行。
 /// 循环示意（横排卡片 + 箭头 +「第 N+1 天回到第 1 天」）：设置页与新用户引导共用
 ///（第 32 条：引导里也要能看到每种方式的循环，不然 12 天/4 天的不好分辨）。
@@ -344,7 +331,12 @@ struct CyclePreviewView: View {
                     ForEach(shifts.indices, id: \.self) { idx in
                         HStack(spacing: 4) {
                             VStack(spacing: 4) {
-                                Text(dayLabel(idx))
+                                Text({
+                                    let date = DateUtil.addingDays(baseDate, idx)
+                                    let m = DateUtil.calendar.component(.month, from: date)
+                                    let d = DateUtil.calendar.component(.day, from: date)
+                                    return "\(m)/\(d)"
+                                }())
                                     .font(.caption2)
                                     .foregroundColor(.secondary)
                                 Text(TeamInfo.shortName(RotationModes.shiftName(for: shifts[idx])))
@@ -374,10 +366,4 @@ struct CyclePreviewView: View {
         }
     }
 
-    private func dayLabel(_ idx: Int) -> String {
-        let date = DateUtil.addingDays(baseDate, idx)
-        let m = DateUtil.calendar.component(.month, from: date)
-        let d = DateUtil.calendar.component(.day, from: date)
-        return "\(m)/\(d)"
     }
-}

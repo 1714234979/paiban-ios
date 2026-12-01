@@ -3,9 +3,7 @@ import UserNotifications
 
 /// 班次推送提醒（1.2.7.001，第 23 条）：本地通知，不走推送服务、不常驻后台。
 /// 开：请求权限后，把未来 7 天每个班次前 30 分钟排一条通知；
-/// 排班变了（调班/请假/切方式/换班组）重新排；关：取消全部；
 /// 权限被拒：开关自动关掉并提示去系统设置里开。
-/// UserDefaults key：shiftReminderEnabled（默认开）。
 enum ShiftReminder {
     static let enabledKey = "shiftReminderEnabled"
     static let removeAdsKey = "vipRemoveAds"
@@ -19,7 +17,6 @@ enum ShiftReminder {
         set { UserDefaults.standard.set(newValue, forKey: enabledKey) }
     }
 
-    /// 去除广告（VIP 功能；广告系统还没来，只存标识。非 VIP 打开只存标识，不收费、不跳转）。
     static var removeAds: Bool {
         get { UserDefaults.standard.bool(forKey: removeAdsKey) }
         set { UserDefaults.standard.set(newValue, forKey: removeAdsKey) }
@@ -44,15 +41,10 @@ enum ShiftReminder {
     private static var permissionRequestInFlight = false
 
     /// 提醒开着但权限还没定：直接弹系统原生权限弹窗（第 35 条，2026-11-26）；
-    /// 拿到就排未来 7 天；被拒（或之前已被拒）就把开关关掉、取消已排的，
     /// 开关不再显示开着。只弹一次：系统行为——用户点了允许/不允许后不会再弹；
-    /// 被拒后去设置页开关的引导（去系统设置里开）。
-    /// App 启动（Store.startup，经 refreshAll）与进设置页时调。
-    /// AppStore 是 @MainActor，读 store 的班次要走主线程。
     @MainActor
     static func ensurePermissionAndSchedule(store: AppStore) async -> Bool {
         // 画廊截图模式（--widget-preview 启动）不弹权限请求：
-        // 模拟器里每次启动都会弹系统弹窗，盖住要截的界面；真机上不受影响。
         // 弹窗本身能弹出来已由画廊第一轮截图证实（日历/详情两张上都有）。
         if CommandLine.arguments.contains("--widget-preview") { return false }
         guard isEnabled else { return false }
@@ -72,15 +64,13 @@ enum ShiftReminder {
                 return true
             }
         }
-        // 被拒：开关不能显示开着，关掉并取消已排的。
         isEnabled = false
-        disable()
+        UNUserNotificationCenter.current().removeAllPendingNotificationRequests()
         return false
     }
 
     /// 打开提醒：请求权限 → 排未来 7 天的班前 30 分钟通知。
     /// 权限被拒返回 false（调用方把开关关掉并提示去系统设置）。
-    /// AppStore 是 @MainActor，读 store 的班次要走主线程。
     @MainActor
     static func enable(store: AppStore) async -> Bool {
         let granted = await requestPermission()
@@ -89,13 +79,7 @@ enum ShiftReminder {
         return true
     }
 
-    /// 关闭提醒：取消全部已排的班次通知。
-    static func disable() {
-        UNUserNotificationCenter.current().removeAllPendingNotificationRequests()
-    }
-
     /// 重新排未来 7 天的班前提醒（排班变了调用）。
-    /// AppStore 是 @MainActor，读 store 的班次要走主线程。
     @MainActor
     static func reschedule(store: AppStore) async {
         let center = UNUserNotificationCenter.current()
