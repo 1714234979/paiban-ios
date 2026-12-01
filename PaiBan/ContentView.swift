@@ -296,13 +296,12 @@ struct ForcedBindGateView: View {
         Group {
             if smsConfigured == true {
                 BindPhoneSheet(forced: true)
-            } else {
+            } else if smsConfigured == false {
                     gateNotice(
                         title: "手机号绑定尚未开通",
                         body: "短信绑定服务还没配置好，暂时绑不了手机号。先进入 App，等服务开通后，下次打开会提醒绑定。",
                         buttonTitle: "先进入 App"
                     )
-                }
             } else if loadFailed {
                 gateNotice(
                     title: "查不到绑定服务状态",

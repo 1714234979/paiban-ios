@@ -683,12 +683,13 @@ struct DayDetailView: View {
                         .appFont(size: AppFont.bodySmall)
                 }
                 if let payback = shownDay.paybackDate {
-                    Text("还班日：\(payback)\({
+                    let paybackSuffix: String = {
                         if let shift = store.month?.day(for: payback)?.shift {
                             return "（那天我上 \(shift)）"
                         }
                         return ""
-                    }())。")
+                    }()
+                    Text("还班日：\(payback)\(paybackSuffix)。")
                         .appFont(size: AppFont.bodySmall)
                         .foregroundColor(.secondary)
                 } else {

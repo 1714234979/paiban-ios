@@ -366,12 +366,6 @@ Task {
     }
 
 
-    /// 手动查更新（1.2.7.003 修：Task 标 @MainActor，
-    /// 否则 isCheckingUpdate 的转圈在后台线程改了也不显示）。
-    @MainActor
-    }
-
-
 /// 姓氏首字头像（1.3.2.020，老爷 22:47 发头像制作截图定稿）：圆形、灰色渐变底
 private struct SurnameAvatarView: View {
     let name: String
