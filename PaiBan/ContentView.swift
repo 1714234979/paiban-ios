@@ -224,7 +224,7 @@ struct ContentView: View {
                             } else {
                                 text += "\n\n点「更新」直接下载安装包，无需提取码。"
                             }
-                            text
+                            return text
                     }()
                     Text(updateText)
                 }
