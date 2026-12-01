@@ -1605,6 +1605,9 @@ struct ChangelogView: View {
             }
             if UpdateChecker.installedChannel == "beta" {
                 Section("内测版") {
+                    changelog(version: "1.3.5.005", items: [
+                        "主题切换圆形扩散动画修好了，现在切浅色/深色能看到圆从点按处扩开。",
+                    ])
                     changelog(version: "1.3.5.004", items: [
                         "主题切换改成圆形扩散动画，日历点日期更跟手了。",
                     ])
