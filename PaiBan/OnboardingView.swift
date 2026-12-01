@@ -47,7 +47,7 @@ struct OnboardingView: View {
 
                 HStack(spacing: 12) {
                     if step > 0 {
-                        Button("上一步") { step -= 1 }
+                        Button("上一步") { withAnimation(.easeInOut(duration: 0.25)) { step -= 1 } }
                             .buttonStyle(.bordered)
                     }
                     Spacer()
@@ -55,7 +55,7 @@ struct OnboardingView: View {
                         if step == totalSteps - 1 {
                             Task { await finish() }
                         } else {
-                            step += 1
+                            withAnimation(.easeInOut(duration: 0.25)) { step += 1 }
                         }
                     }
                     .buttonStyle(.borderedProminent)
@@ -88,9 +88,9 @@ struct OnboardingView: View {
     @ViewBuilder
     private var stepBody: some View {
         if step == 0 {
-            stepMethod
+            stepMethod.transition(.opacity)
         } else {
-            stepSchedule
+            stepSchedule.transition(.opacity)
         }
     }
 
@@ -382,7 +382,7 @@ struct PayGuideView: View {
 
                 HStack(spacing: 12) {
                     if step > 0 {
-                        Button("上一步") { step -= 1 }
+                        Button("上一步") { withAnimation(.easeInOut(duration: 0.25)) { step -= 1 } }
                             .buttonStyle(.bordered)
                     }
                     Spacer()
@@ -390,7 +390,7 @@ struct PayGuideView: View {
                         if step == totalSteps - 1 {
                             Task { await finish() }
                         } else {
-                            step += 1
+                            withAnimation(.easeInOut(duration: 0.25)) { step += 1 }
                         }
                     }
                     .buttonStyle(.borderedProminent)
@@ -419,11 +419,11 @@ struct PayGuideView: View {
     @ViewBuilder
     private var stepBody: some View {
         if step == 0 {
-            stepSalary
+            stepSalary.transition(.opacity)
         } else if step == 1 {
-            stepContribution
+            stepContribution.transition(.opacity)
         } else {
-            stepHire
+            stepHire.transition(.opacity)
         }
     }
 

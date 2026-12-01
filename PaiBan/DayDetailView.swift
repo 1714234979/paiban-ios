@@ -166,6 +166,9 @@ struct DayDetailView: View {
                 }
             }
             .presentationDetents([.medium, .large], selection: $sheetDetent)
+            // 2026-12-02 动画清单修（对照 swiftcrafted/mzeeshan 的 detent sheet 标准写法）：
+            // 拖动条显式可见，免得在 iOS 26 液态玻璃 sheet 下被自动规则藏掉。
+            .presentationDragIndicator(.visible)
             // 2026-12-02 日历滑动卡顿修：sheet 弹着时也能点上面露出的日历——
             // 不用先下滑关掉再点，点下一个日期直接换当天内容；关-点-重弹那一下
             // 点不动，就是关 sheet 的动画没走完时点按被收掉了。

@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import SwiftUI
+import UIKit
 import WidgetKit
 
 
@@ -134,6 +135,12 @@ final class AppStore {
         let oldDark = appearance.isDark(systemDark: snap.systemDark)
         let newDark = mode.isDark(systemDark: snap.systemDark)
         guard oldDark != newDark else { appearance = mode; return }
+        // 2026-12-02 动画清单修（对照 Telegram 深色模式开源实现 wcandillon/can-it-be-done-in-react-native）：
+        // 减弱动态效果开了就直接切，不播 600ms 扩散；开始扩散时给一下中等震动。
+        if UIAccessibility.isReduceMotionEnabled {
+            appearance = mode
+            return
+        }
         let origin = center == .zero
             ? CGPoint(x: snap.size.width / 2, y: snap.size.height / 2)
             : center
@@ -145,6 +152,7 @@ final class AppStore {
         themeRevealRadius = 0
         let reveal = ThemeReveal(image: snap.image, center: origin, maxRadius: maxRadius)
         themeReveal = reveal
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
         withAnimation(.timingCurve(0.4, 0, 0.2, 1, duration: 0.6)) {
             themeRevealRadius = maxRadius
         }

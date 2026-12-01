@@ -226,6 +226,8 @@ struct MonthJumpSheet: View {
             }
         }
         .presentationDetents([.medium])
+        // 2026-12-02 动画清单修：拖动条显式可见（同当天详情 sheet）。
+        .presentationDragIndicator(.visible)
     }
 }
 
