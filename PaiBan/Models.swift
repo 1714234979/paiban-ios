@@ -814,6 +814,15 @@ enum AppearanceMode: String, Codable, CaseIterable {
         }
     }
 
+    /// 这档在当前系统下是不是深色（跟随系统才看系统）。
+    func isDark(systemDark: Bool) -> Bool {
+        switch self {
+        case .light: return false
+        case .dark: return true
+        case .system: return systemDark
+        }
+    }
+
     private static let localKey = "paiban.appearanceMode"
 
     static func loadLocal() -> AppearanceMode {

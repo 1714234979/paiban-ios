@@ -19,6 +19,10 @@ struct SettingsView: View {
     @State private var isRefreshingHolidays = false
     @State private var holidayRefreshNote: String?
 
+    /// 主题切换扩散动画（2026-12-02，03 圆形扩散换肤）：圆心是外观行的中心
+    /// （窗口坐标），列表滚动时跟着更新；没量到就用屏幕中心兜底（见 Store.setAppearance）。
+    @State private var appearanceRowCenter = CGPoint.zero
+
     private var accountSubtitle: String {
         let phone = PhoneUtil.masked(store.user?.phone) ?? "未绑定手机号"
         return "\(store.displayUsername) · \(phone)"
@@ -95,6 +99,14 @@ struct SettingsView: View {
                         }
                     }
                     .pickerStyle(.menu)
+                }
+                .background {
+                    GeometryReader { _ in
+                        Color.clear
+                            .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { frame in
+                                appearanceRowCenter = CGPoint(x: frame.midX, y: frame.midY)
+                            }
+                    }
                 }
 
                 NavigationLink {
@@ -294,11 +306,11 @@ struct SettingsView: View {
         }
     }
 
-    /// 外观绑定：跟随系统 / 浅色 / 深色，改完立刻生效。
+    /// 外观绑定：跟随系统 / 浅色 / 深色，改完立刻生效（扩散动画见 Store.setAppearance）。
     private var appearanceBinding: Binding<AppearanceMode> {
         Binding(
             get: { store.appearance },
-            set: { store.appearance = $0 }
+            set: { store.setAppearance($0, from: appearanceRowCenter) }
         )
     }
 
