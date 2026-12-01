@@ -166,11 +166,33 @@ struct DayDetailView: View {
                 }
             }
             .presentationDetents([.medium, .large], selection: $sheetDetent)
+            // 2026-12-02 日历滑动卡顿修：sheet 弹着时也能点上面露出的日历——
+            // 不用先下滑关掉再点，点下一个日期直接换当天内容；关-点-重弹那一下
+            // 点不动，就是关 sheet 的动画没走完时点按被收掉了。
+            .presentationBackgroundInteraction(.enabled)
             .onChange(of: formOpen) { open in
                 sheetDetent = open ? .large : .medium
             }
-            // 打开当天详情就取一次四班派生日程：「其他班次」卡片按调班后的显示，
-            .task { await loadTeamsRange() }
+            // 打开当天详情就取一次四班派生日程：「其他班次」卡片按调班后的显示。
+            // 2026-12-02：按月份窗口取——同月内换天复用已取的数据，不重复发请求；
+            // 跨月换天才重取。
+            .task(id: teamsWindow.start) { await loadTeamsRange() }
+            // 2026-12-02：sheet 不关直接换天时，关掉上一个天的表单、清掉提示，
+            // 别让上一个天的半截表单留在新的一天里。
+            .onChange(of: day.date) { _ in
+                showSwapFlow = false
+                showFillPayback = false
+                showLeaveForm = false
+                showOvertimeForm = false
+                showEditShiftForm = false
+                showConvertLeave = false
+                showDeleteSwap = false
+                showDeleteLeave = false
+                showBanRules = false
+                errorText = nil
+                swapAlreadyHint = nil
+                doneMessage = nil
+            }
         }
     }
 
@@ -1470,12 +1492,16 @@ struct DayDetailView: View {
     }
 
     private func loadTeamsRange() async {
-        guard !teamsLoading else { return }
+        // 2026-12-02：不拿 teamsLoading 当门——sheet 不关直接跨月换天时，
+        // 旧任务可能还在飞，新任务不能被它挡掉；取数回来时窗口对不上就不写，
+        // 旧月份的数据永远盖不到新的一天上。
+        let w = teamsWindow
         teamsLoading = true
         defer { teamsLoading = false }
-        let w = teamsWindow
         if let r = try? await store.fetchTeamsRange(start: w.start, days: w.days) {
-            teamsRange = r
+            if teamsWindow.start == w.start {
+                teamsRange = r
+            }
         }
     }
 }

@@ -1096,8 +1096,9 @@ struct DayCell: View {
                 // 看着一边粗一边细。改成统一 1.5pt + .strokeBorder（描边全收进框内、
                 .strokeBorder(isToday ? Color.green : (isSelected ? AppStyle.navyAdaptive : Color.clear), lineWidth: 1.5)
         )
-        // 选中框切换（1.3.2.007，iOS.docx §3.3）：克制的高阻尼弹簧，禁止过冲。
-        .animation(.spring(response: 0.28, dampingFraction: 0.86), value: isSelected)
+        // 2026-12-02 日历滑动卡顿修：选中框的 0.28s 弹簧删掉（1.3.2.007 那版留下的）。
+        // 整格 42 个 DayCell 拼成了一层 .drawingGroup，弹簧每帧都要把整层重栅格化一次，
+        // 正好撞上 sheet 弹出那一下；选中改成直接贴上，不再逐帧重画。
         .onChange(of: isFlashing) { flashing in
             if flashing { startFlash() }
         }
