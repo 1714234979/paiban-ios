@@ -378,8 +378,7 @@ struct CalendarView: View {
                     .transaction { $0.animation = nil }
                 }
                 .padding(12)
-                .background(AppStyle.surface1)
-                .cornerRadius(16)
+                .background(AppStyle.surface1, in: RoundedRectangle(cornerRadius: 16))
             }
             if store.isLoadingMonth {
                 ProgressView("正在加载…")
@@ -436,8 +435,7 @@ struct CalendarView: View {
                     }
                     .padding(AppStyle.cardPadding)
                     .frame(maxWidth: .infinity)
-                    .background(AppStyle.surface1)
-                    .cornerRadius(AppStyle.cardRadius)
+                    .background(AppStyle.surface1, in: RoundedRectangle(cornerRadius: AppStyle.cardRadius))
             }
         }
     }
@@ -1085,20 +1083,33 @@ struct DayCell: View {
         }
         .padding(2)
         .frame(height: calendarCellHeight)
-        // 1.3.2.014：选中色从系统蓝改成 navyAdaptive（老爷说蓝色框别扭）——系统蓝
-        .background(RoundedRectangle(cornerRadius: 8).fill(isSelected ? AppStyle.navyAdaptive.opacity(0.10) : Color.clear))
-        // 今天格微闪（1.3.2.007，iOS.docx §3.2）：底色微闪一次，0.55s 淡出，不放大；
-        .overlay(
-            RoundedRectangle(cornerRadius: 8)
-                .fill(Color.green.opacity(0.22))
-                .opacity(flashOpacity)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 8)
-                // 1.3.2.018（老爷 2026-11-28 21:33 亲口定）：描边做均匀——原来今天绿框 2pt、
-                // 看着一边粗一边细。改成统一 1.5pt + .strokeBorder（描边全收进框内、
-                .strokeBorder(isToday ? Color.green : (isSelected ? AppStyle.navyAdaptive : Color.clear), lineWidth: 1.5)
-        )
+        // 2026-12-02 切主题卡顿修（圆角层合并）：原来每格 3 个 RoundedRectangle 层
+        //（选中底色 + 今天微闪 + 描边），换色板时 42 格 × 3 层逐个重画。
+        // 改成只在真的要画时才挂上：没选中就没底色层、不闪就没微闪层、
+        // 不是今天/选中就没描边层。平常 42 格里只剩今天格和选中格有 1–2 层，
+        // 外观一点没变（被删掉的层本来就是透明/opacity 0，看不见）。
+        // 1.3.2.014：选中色从系统蓝改成 navyAdaptive（老爷说蓝色框别扭）。
+        .background {
+            if isSelected {
+                RoundedRectangle(cornerRadius: 8).fill(AppStyle.navyAdaptive.opacity(0.10))
+            }
+        }
+        // 今天格微闪（1.3.2.007）：底色微闪一次，0.55s 淡出，不放大。
+        .overlay {
+            if isFlashing {
+                RoundedRectangle(cornerRadius: 8)
+                    .fill(Color.green.opacity(0.22))
+                    .opacity(flashOpacity)
+            }
+        }
+        .overlay {
+            // 1.3.2.018（老爷 2026-11-28 21:33 亲口定）：描边做均匀——原来今天绿框 2pt、
+            // 看着一边粗一边细。改成统一 1.5pt + .strokeBorder（描边全收进框内）。
+            if isToday || isSelected {
+                RoundedRectangle(cornerRadius: 8)
+                    .strokeBorder(isToday ? Color.green : AppStyle.navyAdaptive, lineWidth: 1.5)
+            }
+        }
         // 2026-12-02 日历滑动卡顿修：选中框的 0.28s 弹簧删掉（1.3.2.007 那版留下的）。
         // 当时整格 42 个 DayCell 拼成了一层 .drawingGroup，弹簧每帧都要把整层重栅格化一次，
         // 正好撞上 sheet 弹出那一下；选中改成直接贴上，不再逐帧重画。.drawingGroup 本身
@@ -1149,8 +1160,7 @@ struct DayCell: View {
                         .foregroundColor(.white)
                         .padding(.horizontal, 1)
                         .padding(.vertical, 1)
-                        .background(Color.green)
-                        .cornerRadius(3)
+                        .background(Color.green, in: RoundedRectangle(cornerRadius: 3))
                 } else {
                     Text("班")
                         .appFont(size: 9, weight: 700)
@@ -1207,8 +1217,7 @@ struct DayCell: View {
                             .foregroundColor(.white)
                             .frame(maxWidth: .infinity)
                             .frame(height: 11)
-                            .background(ShiftStyle.color(for: part))
-                            .cornerRadius(4)
+                            .background(ShiftStyle.color(for: part), in: RoundedRectangle(cornerRadius: 4))
                     }
                 }
                 .frame(height: pillHeight)
@@ -1218,8 +1227,7 @@ struct DayCell: View {
                     .foregroundColor(day.isRest ? ShiftStyle.color(for: "休息") : .white)
                     .frame(maxWidth: .infinity)
                     .frame(height: pillHeight)
-                    .background(day.isRest ? ShiftStyle.background(for: "休息") : ShiftStyle.color(for: day.shift))
-                    .cornerRadius(6)
+                    .background(day.isRest ? ShiftStyle.background(for: "休息") : ShiftStyle.color(for: day.shift), in: RoundedRectangle(cornerRadius: 6))
             }
         }
     }
