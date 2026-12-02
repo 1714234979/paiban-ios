@@ -1593,6 +1593,9 @@ struct ChangelogView: View {
             }
             if UpdateChecker.installedChannel == "beta" {
                 Section("内测版") {
+                    changelog(version: "1.3.5.007", items: [
+                        "手动点外观切浅色/深色不再卡一下。",
+                    ])
                     changelog(version: "1.3.5.006", items: [
                         "主题切换圆形扩散动画删掉了，切浅色/深色不再卡一下。",
                     ])
