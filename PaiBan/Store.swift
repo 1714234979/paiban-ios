@@ -1754,12 +1754,23 @@ final class AppStore {
     func shiftForDate(_ dateString: String, team: String, rotation: RotationSetting) -> String {
         guard let date = DateUtil.date(from: dateString) else { return "休息" }
         let ym = DateUtil.yearMonth(of: date)
-        let month = monthFor(year: ym.year, month: ym.month)
+        // 按传入的 team 取月排班，不要用 monthFor：它取的是当前查看的 viewTeam，
+        // 用户切去看别的班时，通知会按错的班组排（2026-12-02 反馈根因之一：
+        // 12 月 2 日早班 8 点下完已休息，23:30 却收到「还要上班」的通知）。
+        let key = monthCacheKey(team: team, year: ym.year, month: ym.month)
+        let month: MonthSchedule
+        if let cached = monthCache[key] {
+            month = cached
+        } else if let local = localMonthCache[key] {
+            month = local
+        } else {
+            month = ScheduleCalculator.localMonth(team: team, year: ym.year, month: ym.month, rotation: rotation)
+        }
         if let day = (month.days ?? []).first(where: { $0.date == dateString }) {
-            let shift = day.shift
-            if shift == "早中班" { return "早班" }
-            if shift == "日中班" { return "日班" }
-            return shift
+            // 双班直接返回原串（早中班/日中班/早日班），不要只取第一个班：
+            // 通知要给两个班都排提醒，取第一个会把第二个班的提醒丢掉
+            //（2026-12-02 反馈根因之二）。调用方用 ShiftStyle.parts 拆。
+            return day.shift
         }
         return rotation.baseShift(team: team, date: date)
     }

@@ -95,21 +95,29 @@ enum ShiftReminder {
             let date = DateUtil.addingDays(now, offset)
             let dateString = DateUtil.string(from: date)
             // 当天的班次（基础轮次 + 调班/请假后的实际班次，取自本地月缓存）。
+            // 双班那天拆成两个班各排一条（早班 23:30 前一天提醒，中班当天 15:30 提醒）；
+            // 单班排一条；休息/请假不排。
             let shift = store.shiftForDate(dateString, team: team, rotation: rotation)
-            guard shift == "日班" || shift == "中班" || shift == "早班" else { continue }
-            let start = shiftStart(date: date, shift: shift)
-            let fire = start.addingTimeInterval(-30 * 60)
-            guard fire > now else { continue }
-            let content = UNMutableNotificationContent()
-            content.title = "上班提醒"
-            content.body = "还有 30 分钟上\(shift)（\(ShiftStyle.timeRange(for: shift))）"
-            content.sound = .default
-            var comps = DateUtil.calendar.dateComponents([.year, .month, .day, .hour, .minute], from: fire)
-            comps.second = 0
-            let trigger = UNCalendarNotificationTrigger(dateMatching: comps, repeats: false)
-            let request = UNNotificationRequest(identifier: "shift-\(dateString)-\(shift)",
-                                                content: content, trigger: trigger)
-            try? await center.add(request)
+            for part in ShiftStyle.parts(of: shift) {
+                guard part == "日班" || part == "中班" || part == "早班" else { continue }
+                let start = shiftStart(date: date, shift: part)
+                let fire = start.addingTimeInterval(-30 * 60)
+                guard fire > now else { continue }
+                let content = UNMutableNotificationContent()
+                content.title = "上班提醒"
+                // 文案带上是几号的班：早班通知在前一天 23:30 触发，不写日期会误以为是今天的班
+                //（2026-12-02 用户反馈：23:30 收到早班提醒，以为今天早班还要上，其实是次日 00:00 的班）。
+                let dc = DateUtil.calendar.dateComponents([.month, .day], from: date)
+                let monthDay = "\(dc.month ?? 1)月\(dc.day ?? 1)日"
+                content.body = "还有 30 分钟上\(part)（\(monthDay) \(ShiftStyle.timeRange(for: part))）"
+                content.sound = .default
+                var comps = DateUtil.calendar.dateComponents([.year, .month, .day, .hour, .minute], from: fire)
+                comps.second = 0
+                let trigger = UNCalendarNotificationTrigger(dateMatching: comps, repeats: false)
+                let request = UNNotificationRequest(identifier: "shift-\(dateString)-\(part)",
+                                                    content: content, trigger: trigger)
+                try? await center.add(request)
+            }
         }
     }
 
