@@ -1593,6 +1593,9 @@ struct ChangelogView: View {
             }
             if UpdateChecker.installedChannel == "beta" {
                 Section("内测版") {
+                    changelog(version: "1.3.5.008", items: [
+                        "双班提醒：早班和中班各排一条提醒，文案带日期；通知按自己班组取班次。",
+                    ])
                     changelog(version: "1.3.5.007", items: [
                         "手动点外观切浅色/深色不再卡一下。",
                     ])
