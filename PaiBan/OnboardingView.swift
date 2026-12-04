@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit // 1.3.2.017：保存成功轻震动用 UIImpactFeedbackGenerator（iOS 16 可用，不用 iOS 17 的 sensoryFeedback）
 
 /// 新用户引导（注册后、onboardingDone=false 时只显示一次），1.2.7.001：
-/// （基本工资、奖金系数、社保基数、入职时间、剩余年休假、学历都不问；
+/// （基本工资、奖金系数、社保基数、入职时间、剩余年休假都不问；
 /// 工资设置以后在设置页填，或管理员帮填）。
 /// 第 1 步：排班方式（手动/周期，两张大卡片，图五样式）；
 /// 第 2 步：周期 → 选倒班方式 + 班组 + 基准日；手动 → 只选班组。
@@ -341,6 +341,7 @@ struct PayGuideView: View {
     @State private var pensionText = ""
     @State private var housingFundText = ""
     @State private var position = "员工"
+    @State private var education = "其他"
     // 1.3.2.018（老爷 2026-11-28 21:23/21:25 亲口令）：数值默认改空白；入职时间默认当天。
     @State private var hireYear = Calendar.current.component(.year, from: Date())
     @State private var hireMonth = Calendar.current.component(.month, from: Date())
@@ -350,6 +351,7 @@ struct PayGuideView: View {
 
     private var totalSteps: Int { 3 }
     private let positions = ["员工", "现场组长", "自控组长", "班长"]
+    private let educations = ["专科", "本科", "其他"]
 
     /// 养老月扣反推缴费基数：基数 = 养老月扣 ÷ 0.08（和设置页同一公式，保留两位小数）。
     private var derivedBase: Double? {
@@ -514,6 +516,19 @@ struct PayGuideView: View {
                 }
                 .pickerStyle(.menu)
             }
+            HStack {
+                Text("学历")
+                Spacer()
+                Picker("学历", selection: $education) {
+                    ForEach(educations, id: \.self) { e in
+                        Text(e).tag(e)
+                    }
+                }
+                .pickerStyle(.menu)
+            }
+            Text("专科每月补贴 50 元，本科 100 元，其他 0 元")
+                .appFont(size: AppFont.caption)
+                .foregroundColor(.secondary)
             // 1.3.3.006（老爷 2026-11-29 亲口令）：没填的项按默认值算，预估会不准。
             Text("没填的项按默认值算，预估工资会算不准")
                 .appFont(size: AppFont.caption)
@@ -579,6 +594,7 @@ struct PayGuideView: View {
         pensionText = settings?.contributionBase.map { moneyText(PayCalc.round2($0 * 0.08)) } ?? ""
         housingFundText = settings?.housingFund.map { moneyText($0) } ?? ""
         position = settings?.position ?? "员工"
+        education = settings?.education ?? "其他"
         let now = Date()
         hireYear = settings?.hireYear ?? Calendar.current.component(.year, from: now)
         hireMonth = settings?.hireMonth ?? Calendar.current.component(.month, from: now)
@@ -625,6 +641,7 @@ struct PayGuideView: View {
         if let base = derivedBase { settings["contributionBase"] = base }
         if let hf = housingFund { settings["housingFund"] = hf }
         settings["position"] = position
+        settings["education"] = education
         settings["hireYear"] = hireYear
         settings["hireMonth"] = hireMonth
         settings["annualLeaveRemaining"] = leave
