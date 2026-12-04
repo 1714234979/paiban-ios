@@ -148,6 +148,9 @@ struct ContentView: View {
                             .task {
                                 try? await Task.sleep(nanoseconds: 2_000_000_000)
                                 await store.checkForUpdateAfterLaunch()
+                                // 管理员通知弹窗（2026-12-04）：主界面稳了再拉一次，
+                                // 有没看过的通知就弹 App 内弹窗（不走系统推送）。
+                                await store.checkAnnouncement()
                             }
                     }
                 } else if let startupError = store.startupError {
@@ -171,6 +174,8 @@ struct ContentView: View {
             .onChange(of: scenePhase) { newPhase in
                 if newPhase == .active {
                     Task { await store.checkForUpdateAfterLaunch() }
+                    // 管理员通知弹窗（2026-12-04）：回到前台再拉一次通知。
+                    Task { await store.checkAnnouncement() }
                 }
             }
             .alert("发现新版本", isPresented: updateAlertBinding) {

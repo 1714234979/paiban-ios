@@ -75,6 +75,8 @@ final class AppStore {
                 needsHFAnnual = false
                 needsSocialBaseReminder = false
                 yearlyChecked = false
+                announcementToShow = nil
+                needsAnnouncementAlert = false
             }
             // 1.3.2.017（第 8 项）：工资权限刚开通（false→true）时，弹获批弹窗。
             if let u = user, u.onboardingDone == true {
@@ -1544,6 +1546,45 @@ final class AppStore {
     func markBaseShown() {
         socialBaseReminderYear = Calendar.current.component(.year, from: Date())
         needsSocialBaseReminder = false
+    }
+
+    /// 管理员通知弹窗（2026-12-04，老爷定）：管理端随时可发一条通知，App 内弹窗
+    /// 显示，不走系统推送、不申请推送权限。启动和回到前台时各查一次；每条通知
+    /// 只弹一次（按用户记本机已看过的 id）。
+    var announcementToShow: Announcement?
+    var needsAnnouncementAlert = false
+    /// 正在拉通知（避免连续两次回到前台重叠拉两次）。
+    @ObservationIgnored private var announcementFetching = false
+
+    private var seenAnnouncementIdsKey: String { "paiban.seenAnnouncementIds." + Self.userKey(for: user) }
+
+    private var seenAnnouncementIds: Set<String> {
+        get { Set(UserDefaults.standard.stringArray(forKey: seenAnnouncementIdsKey) ?? []) }
+        set { UserDefaults.standard.set(Array(newValue), forKey: seenAnnouncementIdsKey) }
+    }
+
+    /// 启动 / 回到前台时拉一次当前通知；有通知且本机没看过就弹窗。
+    /// 只在主界面已就绪（引导已过）时才弹；失败（离线/未登录）静默跳过，不打扰用户。
+    func checkAnnouncement() async {
+        guard isLoggedIn, let u = user, u.onboardingDone == true else { return }
+        guard !announcementFetching else { return }
+        announcementFetching = true
+        defer { announcementFetching = false }
+        guard let ann = try? await api.fetchAnnouncement() else { return }
+        guard !seenAnnouncementIds.contains(ann.id) else { return }
+        announcementToShow = ann
+        needsAnnouncementAlert = true
+    }
+
+    /// 「知道了」：记下这条通知已看过，关弹窗；这条以后不再弹。
+    func markAnnouncementSeen() {
+        if let id = announcementToShow?.id {
+            var seen = seenAnnouncementIds
+            seen.insert(id)
+            seenAnnouncementIds = seen
+        }
+        announcementToShow = nil
+        needsAnnouncementAlert = false
     }
 
     private static func userKey(for profile: UserProfile?) -> String {

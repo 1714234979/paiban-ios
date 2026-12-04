@@ -92,6 +92,15 @@ struct MainTabView: View {
             } message: {
                 Text("管理员已为您开通工资计算权限，现在去填写工资设置吗？")
             }
+            // 管理员通知弹窗（2026-12-04，老爷定）：App 内弹窗，不走系统推送；
+            // 标题 + 正文 + 「知道了」，点过这条以后不再弹。
+            .alert(store.announcementToShow?.title ?? "通知", isPresented: Bindable(store).needsAnnouncementAlert) {
+                Button("知道了") {
+                    store.markAnnouncementSeen()
+                }
+            } message: {
+                Text(store.announcementToShow?.body ?? "")
+            }
     }
 }
 

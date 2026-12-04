@@ -48,6 +48,20 @@ struct SmsStatus: Decodable {
     var configured: Bool
 }
 
+/// App 内通知（2026-12-04，老爷定）：管理端随时可发一条通知，App 内弹窗显示，
+/// 不走系统推送、不申请推送权限。GET /api/v1/announcement 返回 {ok, announcement}，
+/// announcement 为 null 表示当前没有通知；每发一次换一个新 id。
+struct Announcement: Decodable {
+    let id: String
+    let title: String
+    let body: String
+    let createdAt: String
+}
+struct AnnouncementResponse: Decodable {
+    let ok: Bool
+    let announcement: Announcement?
+}
+
 
 
 enum KeychainHelper {
@@ -470,6 +484,13 @@ final class APIClient {
 
     func fetchMe() async throws -> UserProfile {
         try await request(path: "/api/v1/me")
+    }
+
+    /// GET /api/v1/announcement — 当前生效的管理员通知（没有则 announcement 为 null）。
+    /// 用 requestResponse 解码（payload 字段是 announcement 不是 data）。
+    func fetchAnnouncement() async throws -> Announcement? {
+        let resp: AnnouncementResponse = try await requestResponse(path: "/api/v1/announcement")
+        return resp.announcement
     }
 
     /// 注销账号返回的 data：{cancelledAt, deleteAt}（1.3.2.018；服务端接口，婉儿另做）。
