@@ -1,18 +1,21 @@
 import Foundation
 
-/// 主备两条（老爷 2026-11-24 定）：
-///   ② 域名 https://paiban-space.xyz（备份，只有云连不上时才切，走 NAS 命名隧道 paiban-nas）
+/// 主备两条（1.3.8 起交换）：
+///   ① 域名 https://paiban-space.xyz（云服务器，主连）
+///   ② http://47.97.168.14:3003（备用服务器，只有主连连不上时才切）
 /// Tailscale（100.66.88.28:3003）与局域网（192.168.1.101:3003）不再进地址链。
 /// 任何地方都不要再写死第二个地址；改地址只改这里。
 enum ServerConfig {
 
-    // 阿里云试用服务器（2026-11-24），排班 API 已搬上云。
-    static let cloudBaseURL = "http://47.97.168.14:3003"
+    // 云服务器（主连）：域名 paiban-space.xyz。变量名保留 cloudBaseURL 不改。
+    static let cloudBaseURL = "https://paiban-space.xyz"
 
-    // paiban-space.xyz（2026-11-28 域名通了后换成它），走 NAS 命名隧道 paiban-nas，只有云连不上时才用。
-    // 旧的 trycloudflare 临时地址已不用，Quick Tunnel 已停。
+    // 备用服务器：旧主连 http://47.97.168.14:3003，只有主连连不上时才用。
+    // 变量名保留 nasTunnelBaseURL 不改（已不是 NAS 隧道）。
+    // 手动 override 若存的是旧主连 IP，正好等于这个备用地址，会被识别为备用服务器；
+    // 探活不过时 resolve() 会落到自动选路，不会卡死。
     // 注意：不要带末尾斜杠，不要带 /app 之类的路径，只要根地址。
-    static let nasTunnelBaseURL: String? = "https://paiban-space.xyz"
+    static let nasTunnelBaseURL: String? = "http://47.97.168.14:3003"
 
     // 清单地址 = 当前 baseURL + "/api/v1/version"（跟 baseURL 走，不用另写一个域名）。
     // 约定：downloadUrl 为空表示没有更新——即使 latestVersion 高于当前版也不弹提示；
@@ -78,7 +81,7 @@ enum ServerKind: String {
     var displayName: String {
         switch self {
         case .cloud: return "云服务器"
-        case .nasTunnel: return "NAS 隧道（备份）"
+        case .nasTunnel: return "备用服务器"
         case .manual: return "手动指定"
         }
     }

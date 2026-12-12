@@ -3,7 +3,7 @@ import Foundation
 /// 小组件服务端直拉（1.2.7.006 重写）：只走设备直连，密钥那条路整个删掉。
 /// App Group 还通的机器上，优先用快照（快、离线也能看），这条路只是兜底；
 /// App Group 代码与权限原样保留，后期上架商店（正规签名）时再用它。
-/// 这次云和隧道并行抢答、先到先得，总共 8 秒封顶；班次是核心必须拿到，
+/// 这次主备两条并行抢答（主连域名 + 备用 IP，见 ServerConfig）、先到先得，总共 8 秒封顶；班次是核心必须拿到，
 enum WidgetServerClient {
     private static let cachedSnapshotKey = "paiban.widgetServerSnapshot"
     private static let cachedAtKey = "paiban.widgetServerSnapshotAt"

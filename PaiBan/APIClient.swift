@@ -823,6 +823,10 @@ final class APIClient {
     /// 没登录或不是内测人员，服务端永远回正式版。回包的 data 里可能带 isBetaTester/hasBeta/channel。
     func fetchVersion(channel: String? = nil) async throws -> VersionInfo {
         var query: [String: String] = ["platform": "ios"]
+        // 上报当前版本号，服务端据此判断全员是否已更新。
+        if let appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String, !appVersion.isEmpty {
+            query["appVersion"] = appVersion
+        }
         if let channel, !channel.isEmpty { query["channel"] = channel }
         return try await request(path: ServerConfig.versionPath, query: query)
     }

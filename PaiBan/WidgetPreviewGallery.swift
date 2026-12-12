@@ -178,7 +178,7 @@ private struct AppPagePreview: View {
             )
             store.isLoggedIn = true
             store.isStarting = false
-            store.serverBaseURL = "http://47.97.168.14:3003"
+            store.serverBaseURL = "https://paiban-space.xyz"
             store.serverKind = .cloud
             store.pay = {
             let yearDays = demoYearDays()

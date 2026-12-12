@@ -1446,6 +1446,9 @@ struct ChangelogView: View {
             // 另一组直接不显示。按 UpdateChecker.installedChannel 定。
             if UpdateChecker.installedChannel != "beta" {
                 Section("正式版") {
+                    changelog(version: "1.3.8", items: [
+                        "更换服务器：主服务器换成新地址，请尽快更新，旧服务器最晚 2 月份停用。",
+                    ])
                     changelog(version: "1.3.6", items: [
                         "双班提醒修好了，早班和中班各排一条提醒，文案带日期",
                         "手动点外观切浅色/深色不再卡一下；改排班可以改成休息了",
@@ -2735,7 +2738,7 @@ Task {
                                     showSyncToast = false
                                 }
                             } else {
-                                syncMessage = "取数失败：云和隧道都没拉到数，检查网络后重试；还不行就把这页截给我。"
+                                syncMessage = "取数失败：主备服务器都没拉到数，检查网络后重试；还不行就把这页截给我。"
                             }
                 }
                 }
